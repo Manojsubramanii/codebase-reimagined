@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { onAuthStateChanged } from "firebase/auth";
 import { collection, doc, getDocs, writeBatch } from "firebase/firestore";
@@ -9,6 +9,7 @@ import {
   ChevronRight,
   LogOut,
   Search,
+  XCircle,
 } from "lucide-react";
 import { signOut } from "@/lib/db";
 import { logoutUser } from "@/services/authService";
@@ -29,10 +30,137 @@ import { auth, db } from "@/lib/firebase";
 type Status = AttStatus;
 type Employee = { id: string; name: string; role: string };
 
-const OPTIONS: { value: Status; label: string; active: string }[] = [
-  { value: "full", label: "Full", active: "border-[#510A06] bg-[#510A06] text-white" },
-  { value: "half", label: "Half", active: "border-[#C2A181] bg-[#C2A181] text-[#3B2A14]" },
-  { value: "leave", label: "Leave", active: "border-[#645B47] bg-[#645B47] text-white" },
+/* ------------------------------------------------------------------ */
+/* Language (Tamil by default, English available)                       */
+/* ------------------------------------------------------------------ */
+
+type Lang = "ta" | "en";
+const LANG_KEY = "lang";
+
+function readLang(): Lang {
+  try {
+    const v = localStorage.getItem(LANG_KEY);
+    if (v === "ta" || v === "en") return v;
+  } catch {
+    /* storage not available */
+  }
+  return "ta";
+}
+
+const en = {
+  attendance: "Attendance",
+  markAttendance: "Mark Attendance",
+  logout: "Logout",
+  language: "Language",
+
+  full: "Full",
+  half: "Half",
+  leave: "Leave",
+  notMarked: "Not marked",
+
+  chooseDate: "Choose any date to mark attendance",
+  prevDay: "Previous day",
+  nextDay: "Next day",
+  today: "Today",
+  yesterday: "Yesterday",
+  earlierWarning:
+    "You are marking attendance for an earlier date. Changes are saved against that date.",
+  discardConfirm: "You have unsaved changes for this date. Discard them and change the date?",
+
+  searchPlaceholder: "Search by name or role",
+  loadingEmployees: "Loading employees...",
+  noEmployeesTitle: "No employees yet",
+  noEmployeesHint: 'Add employees to the "employees" collection in Firebase.',
+  addSamples: "Add 3 sample employees (testing)",
+  noMatch: (q: string) => `No employee matches "${q}".`,
+
+  loadingAttendance: "Loading attendance...",
+  markedOf: (marked: number, total: number) => `${marked} of ${total} marked`,
+  unsaved: (n: number) => `${n} unsaved`,
+  submit: "Submit Attendance",
+  submitting: "Submitting...",
+  submittedCount: (n: number) =>
+    `Attendance submitted for ${n} employee${n === 1 ? "" : "s"}.`,
+
+  rowSaved: "Saved",
+  rowUnsaved: "Not saved yet",
+
+  successTitle: "Submitted successfully",
+  successBody: (n: number, date: string) =>
+    `Attendance for ${n} employee${n === 1 ? "" : "s"} on ${date} has been saved.`,
+  errorTitle: "Could not submit",
+  errorBody: "Your attendance was not saved. Please try again.",
+  ok: "OK",
+
+  signedOut: "You are signed out. Please log in again.",
+  permissionDenied: "Firestore blocked this request. Check your Firestore rules.",
+  somethingWrong: "Something went wrong.",
+};
+
+type Dict = typeof en;
+
+const ta: Dict = {
+  attendance: "வருகைப் பதிவு",
+  markAttendance: "வருகை பதிவு செய்க",
+  logout: "வெளியேறு",
+  language: "மொழி",
+
+  full: "முழு நாள்",
+  half: "அரை நாள்",
+  leave: "விடுப்பு",
+  notMarked: "குறிக்கப்படவில்லை",
+
+  chooseDate: "வருகை பதிவு செய்ய ஏதேனும் ஒரு தேதியைத் தேர்ந்தெடுக்கவும்",
+  prevDay: "முந்தைய நாள்",
+  nextDay: "அடுத்த நாள்",
+  today: "இன்று",
+  yesterday: "நேற்று",
+  earlierWarning:
+    "நீங்கள் முந்தைய தேதிக்கு வருகை பதிவு செய்கிறீர்கள். மாற்றங்கள் அந்தத் தேதிக்கே சேமிக்கப்படும்.",
+  discardConfirm:
+    "இந்தத் தேதிக்கான சேமிக்கப்படாத மாற்றங்கள் உள்ளன. அவற்றை நீக்கிவிட்டுத் தேதியை மாற்றவா?",
+
+  searchPlaceholder: "பெயர் அல்லது பணியின் மூலம் தேடுக",
+  loadingEmployees: "ஊழியர்கள் ஏற்றப்படுகிறார்கள்...",
+  noEmployeesTitle: "இன்னும் ஊழியர்கள் இல்லை",
+  noEmployeesHint: 'Firebase-இல் உள்ள "employees" தொகுப்பில் ஊழியர்களைச் சேர்க்கவும்.',
+  addSamples: "3 மாதிரி ஊழியர்களைச் சேர்க்கவும் (சோதனைக்கு)",
+  noMatch: (q: string) => `"${q}" என்பதற்குப் பொருந்தும் ஊழியர் இல்லை.`,
+
+  loadingAttendance: "வருகைப் பதிவு ஏற்றப்படுகிறது...",
+  markedOf: (marked: number, total: number) => `${total} பேரில் ${marked} பேர் குறிக்கப்பட்டுள்ளனர்`,
+  unsaved: (n: number) => `${n} சேமிக்கப்படவில்லை`,
+  submit: "வருகையைச் சமர்ப்பிக்கவும்",
+  submitting: "சமர்ப்பிக்கப்படுகிறது...",
+  submittedCount: (n: number) =>
+    `${n === 1 ? "1 ஊழியருக்கான" : `${n} ஊழியர்களுக்கான`} வருகை சமர்ப்பிக்கப்பட்டது.`,
+
+  rowSaved: "சேமிக்கப்பட்டது",
+  rowUnsaved: "இன்னும் சேமிக்கப்படவில்லை",
+
+  successTitle: "வெற்றிகரமாகச் சமர்ப்பிக்கப்பட்டது",
+  successBody: (n: number, date: string) =>
+    `${date} அன்று ${n === 1 ? "1 ஊழியருக்கான" : `${n} ஊழியர்களுக்கான`} வருகை சேமிக்கப்பட்டது.`,
+  errorTitle: "சமர்ப்பிக்க முடியவில்லை",
+  errorBody: "உங்கள் வருகைப் பதிவு சேமிக்கப்படவில்லை. மீண்டும் முயற்சிக்கவும்.",
+  ok: "சரி",
+
+  signedOut: "நீங்கள் வெளியேறிவிட்டீர்கள். மீண்டும் உள்நுழையவும்.",
+  permissionDenied:
+    "Firestore இந்தக் கோரிக்கையைத் தடுத்துள்ளது. உங்கள் Firestore விதிகளைச் சரிபார்க்கவும்.",
+  somethingWrong: "ஏதோ தவறு ஏற்பட்டுள்ளது.",
+};
+
+const TEXT: Record<Lang, Dict> = { ta, en };
+
+/* ------------------------------------------------------------------ */
+/* Helpers                                                              */
+/* ------------------------------------------------------------------ */
+
+const OPTIONS: { value: Status; labelKey: "full" | "half" | "leave"; active: string }[] = [
+  { value: "full", labelKey: "full", active: "border-[#510A06] bg-[#510A06] text-white" },
+  { value: "half", labelKey: "half", active: "border-[#C2A181] bg-[#C2A181] text-[#3B2A14]" },
+  { value: "leave", labelKey: "leave", active: "border-[#645B47] bg-[#645B47] text-white" },
 ];
 
 const navBtn =
@@ -40,14 +168,126 @@ const navBtn =
 const chip =
   "rounded-lg border border-[#E3D5BE] bg-white px-3 py-1.5 text-sm font-medium text-[#645B47] hover:bg-[#F5EBDA]";
 
-function errorText(err: unknown) {
+type ErrState = { kind: "signedOut" | "permission" | "other"; text?: string } | null;
+
+function toErr(err: unknown): NonNullable<ErrState> {
   const code =
-    typeof err === "object" && err !== null && "code" in err ? String(err.code) : "";
-  if (code.includes("permission-denied")) {
-    return "Firestore blocked this request. Check your Firestore rules.";
-  }
-  return err instanceof Error ? err.message : "Something went wrong.";
+    typeof err === "object" && err !== null && "code" in err
+      ? String((err as { code: unknown }).code)
+      : "";
+  if (code.includes("permission-denied")) return { kind: "permission" };
+  return err instanceof Error ? { kind: "other", text: err.message } : { kind: "other" };
 }
+
+function formatDate(iso: string, lang: Lang) {
+  return parseISO(iso).toLocaleDateString(lang === "ta" ? "ta-IN" : "en-IN", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+}
+
+// First visible letter of a name. Tamil letters can be several characters long,
+// so charAt(0) would cut them in half.
+type SegmenterCtor = new (
+  locale?: string,
+  options?: { granularity: "grapheme" },
+) => { segment(input: string): Iterable<{ segment: string }> };
+
+function initialOf(name: string) {
+  const s = name.trim();
+  if (!s) return "?";
+  try {
+    const Seg = (Intl as unknown as { Segmenter?: SegmenterCtor }).Segmenter;
+    if (Seg) {
+      const first = [...new Seg(undefined, { granularity: "grapheme" }).segment(s)][0];
+      if (first) return first.segment.toUpperCase();
+    }
+  } catch {
+    /* fall through */
+  }
+  return s.charAt(0).toUpperCase();
+}
+
+/* ------------------------------------------------------------------ */
+/* Result modal ("Submitted successfully")                               */
+/* ------------------------------------------------------------------ */
+
+function ResultModal({
+  open,
+  variant,
+  title,
+  message,
+  detail,
+  okLabel,
+  onClose,
+}: {
+  open: boolean;
+  variant: "success" | "error";
+  title: string;
+  message: string;
+  detail?: string;
+  okLabel: string;
+  onClose: () => void;
+}) {
+  const okRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    okRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
+  if (!open) return null;
+  const success = variant === "success";
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      onClick={onClose}
+    >
+      <style>{`@keyframes maayon-pop{from{opacity:0;transform:scale(.92)}to{opacity:1;transform:scale(1)}}`}</style>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="result-title"
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-sm rounded-2xl border border-[#E3D5BE] bg-[#FFFBF5] p-6 text-center shadow-xl"
+        style={{ animation: "maayon-pop .18s ease-out" }}
+      >
+        <div
+          className={`mx-auto mb-4 flex size-16 items-center justify-center rounded-full ${
+            success ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"
+          }`}
+        >
+          {success ? <CheckCircle2 className="size-9" /> : <XCircle className="size-9" />}
+        </div>
+        <h2 id="result-title" className="text-xl font-bold leading-snug text-[#510A06]">
+          {title}
+        </h2>
+        <p className="mt-2 text-sm leading-relaxed text-[#645B47]">{message}</p>
+        {detail && <p className="mt-2 break-words text-xs text-red-600">{detail}</p>}
+        <button
+          ref={okRef}
+          type="button"
+          onClick={onClose}
+          className="mt-6 h-12 w-full rounded-lg bg-[#510A06] text-sm font-semibold text-white transition hover:bg-[#6B1109] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C2A181] focus-visible:ring-offset-2"
+        >
+          {okLabel}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Page                                                                 */
+/* ------------------------------------------------------------------ */
 
 /**
  * The attendance screen shared by HR and the owner.
@@ -70,19 +310,22 @@ export function AttendanceBoard({
   const navigate = useNavigate();
   const today = useMemo(() => todayISO(), []);
 
+  const [lang, setLangState] = useState<Lang>(readLang);
+  const t = TEXT[lang];
+  const isTa = lang === "ta";
+  const changeLang = (l: Lang) => {
+    setLangState(l);
+    try {
+      localStorage.setItem(LANG_KEY, l);
+    } catch {
+      /* ignore */
+    }
+  };
+
   const [viewDate, setViewDate] = useState(today);
   const day = isOwner ? viewDate : today;
 
-  const dateLabel = useMemo(
-    () =>
-      parseISO(day).toLocaleDateString("en-IN", {
-        weekday: "long",
-        day: "numeric",
-        month: "long",
-        year: "numeric",
-      }),
-    [day],
-  );
+  const dateLabel = useMemo(() => formatDate(day, lang), [day, lang]);
 
   const [employees, setEmployees] = useState<Employee[]>([]);
   // Unsaved marks for the date on screen, by employee id
@@ -90,8 +333,14 @@ export function AttendanceBoard({
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  const [message, setMessage] = useState("");
+  const [error, setError] = useState<ErrState>(null);
+  // How many employees were saved by the last successful submit (null = none yet)
+  const [savedCount, setSavedCount] = useState<number | null>(null);
+  // The pop-up shown after submitting
+  const [result, setResult] = useState<
+    { type: "success"; count: number; date: string } | { type: "error" } | null
+  >(null);
+  const closeResult = useCallback(() => setResult(null), []);
 
   // Live attendance for the date on screen, from the shared attendance service
   const { records, loading: attLoading, error: attError } = useAttendance(day, day);
@@ -107,7 +356,7 @@ export function AttendanceBoard({
 
   async function loadEmployees() {
     setLoading(true);
-    setError("");
+    setError(null);
     try {
       const empSnap = await getDocs(collection(db, "employees"));
       const list: Employee[] = empSnap.docs
@@ -122,7 +371,7 @@ export function AttendanceBoard({
       setEmployees(list);
     } catch (err) {
       console.error("load error:", err);
-      setError(errorText(err));
+      setError(toErr(err));
     } finally {
       setLoading(false);
     }
@@ -135,7 +384,7 @@ export function AttendanceBoard({
         loadEmployees();
       } else {
         setLoading(false);
-        setError("You are signed out. Please log in again.");
+        setError({ kind: "signedOut" });
       }
     });
     return () => unsubscribe();
@@ -163,7 +412,7 @@ export function AttendanceBoard({
 
   const mark = (id: string, status: Status) => {
     if (!canMarkDate(day, isOwner)) return;
-    setMessage("");
+    setSavedCount(null);
     const saved = recordByEmp.get(id)?.status;
     setDraft((prev) => {
       const next = { ...prev };
@@ -178,14 +427,11 @@ export function AttendanceBoard({
   const goToDate = (next: string) => {
     const target = next > today ? today : next;
     if (!isOwner || target === day) return;
-    if (
-      draftCount > 0 &&
-      !window.confirm("You have unsaved changes for this date. Discard them and change the date?")
-    ) {
+    if (draftCount > 0 && !window.confirm(t.discardConfirm)) {
       return;
     }
     setDraft({});
-    setMessage("");
+    setSavedCount(null);
     setViewDate(target);
   };
 
@@ -202,16 +448,19 @@ export function AttendanceBoard({
     if (entries.length === 0) return;
 
     setSaving(true);
-    setError("");
-    setMessage("");
+    setError(null);
+    setSavedCount(null);
+    setResult(null);
     try {
       await saveAttendance(entries, { isOwner });
       setDraft({});
-      const n = entries.length;
-      setMessage(`Attendance submitted for ${n} employee${n === 1 ? "" : "s"}.`);
+      setSavedCount(entries.length);
+      // Only reached when the save really succeeded
+      setResult({ type: "success", count: entries.length, date: day });
     } catch (err) {
       console.error("submit error:", err);
-      setError(errorText(err));
+      setError(toErr(err));
+      setResult({ type: "error" });
     } finally {
       setSaving(false);
     }
@@ -232,7 +481,7 @@ export function AttendanceBoard({
       await loadEmployees();
     } catch (err) {
       console.error("sample error:", err);
-      setError(errorText(err));
+      setError(toErr(err));
     }
   }
 
@@ -242,7 +491,44 @@ export function AttendanceBoard({
     await navigate({ to: "/login" });
   }
 
-  const shownError = error || attError;
+  const errorMessage = error
+    ? error.kind === "signedOut"
+      ? t.signedOut
+      : error.kind === "permission"
+        ? t.permissionDenied
+        : error.text || t.somethingWrong
+    : "";
+  const shownError = errorMessage || attError;
+
+  // Fonts: English headings keep El Messiri, Tamil headings use its pair, Arima.
+  // Body text uses Manrope, with Noto Serif Tamil for the Tamil letters.
+  const headingFont = isTa ? "'Arima', 'Noto Serif Tamil', serif" : "'El Messiri', serif";
+  const bodyStyle = {
+    fontFamily: "'Manrope', 'Noto Serif Tamil', sans-serif",
+    lineHeight: isTa ? 1.65 : undefined,
+  } as const;
+
+  const langToggle = (
+    <div
+      role="group"
+      aria-label={t.language}
+      className="inline-flex shrink-0 overflow-hidden rounded-lg border border-[#E3D5BE] bg-white text-xs font-semibold"
+    >
+      {(["ta", "en"] as Lang[]).map((l) => (
+        <button
+          key={l}
+          type="button"
+          aria-pressed={lang === l}
+          onClick={() => changeLang(l)}
+          className={`px-3 py-2 ${
+            lang === l ? "bg-[#510A06] text-white" : "text-[#645B47] hover:bg-[#F5EBDA]"
+          }`}
+        >
+          {l === "ta" ? "தமிழ்" : "EN"}
+        </button>
+      ))}
+    </div>
+  );
 
   const submitBar = (
     <div
@@ -256,68 +542,85 @@ export function AttendanceBoard({
         className={`flex items-center justify-between gap-3 ${embedded ? "" : "mx-auto max-w-3xl"}`}
       >
         <div className="min-w-0 text-sm">
-          {message ? (
+          {savedCount !== null ? (
             <span className="flex items-center gap-2 font-medium text-green-700">
               <CheckCircle2 className="size-4 shrink-0" />
-              <span className="truncate">{message}</span>
+              <span className="truncate">{t.submittedCount(savedCount)}</span>
             </span>
           ) : (
             <span className="text-[#8A7A63]">
-              {attLoading ? "Loading attendance..." : `${markedCount} of ${employees.length} marked`}
-              {draftCount > 0 && ` · ${draftCount} unsaved`}
+              {attLoading ? t.loadingAttendance : t.markedOf(markedCount, employees.length)}
+              {draftCount > 0 && ` · ${t.unsaved(draftCount)}`}
             </span>
           )}
         </div>
         <button
           onClick={submit}
           disabled={saving || draftCount === 0}
-          className="rounded-lg bg-[#510A06] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#6B1109] disabled:opacity-50"
+          className="shrink-0 rounded-lg bg-[#510A06] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#6B1109] disabled:opacity-50"
         >
-          {saving ? "Submitting..." : "Submit Attendance"}
+          {saving ? t.submitting : t.submit}
         </button>
       </div>
     </div>
   );
 
   const header = embedded ? (
-    <div>
-      <h1
-        className="text-2xl font-bold text-[#510A06]"
-        style={{ fontFamily: "'El Messiri', serif" }}
-      >
-        Mark Attendance
-      </h1>
-      <p className="mt-1 text-sm text-[#8A7A63]">{dateLabel}</p>
+    <div className="flex items-start justify-between gap-3">
+      <div>
+        <h1
+          className="text-2xl font-bold text-[#510A06]"
+          style={{ fontFamily: headingFont }}
+        >
+          {t.markAttendance}
+        </h1>
+        <p className="mt-1 text-sm text-[#8A7A63]">{dateLabel}</p>
+      </div>
+      {langToggle}
     </div>
   ) : (
     <div className="flex items-start justify-between gap-3">
       <div>
         <p
-          className="text-xs font-bold tracking-[0.3em] text-[#510A06]"
-          style={{ fontFamily: "'El Messiri', serif" }}
+          className={`text-xs font-bold text-[#510A06] ${isTa ? "" : "tracking-[0.3em]"}`}
+          style={{ fontFamily: headingFont }}
         >
-          MAAYON · {badge}
+          {isTa ? "மாயோன்" : "MAAYON"} · {badge}
         </p>
         <h1
           className="mt-1 text-3xl font-bold text-[#510A06]"
-          style={{ fontFamily: "'El Messiri', serif" }}
+          style={{ fontFamily: headingFont }}
         >
-          Attendance
+          {t.attendance}
         </h1>
         <p className="mt-1 text-sm text-[#8A7A63]">{dateLabel}</p>
       </div>
-      <button
-        onClick={handleLogout}
-        className="flex items-center gap-2 rounded-lg border border-[#E3D5BE] bg-[#FFFBF5] px-3 py-2 text-sm font-medium text-[#645B47] hover:bg-[#F5EBDA]"
-      >
-        <LogOut className="size-4" />
-        Logout
-      </button>
+      <div className="flex flex-col items-end gap-2">
+        <button
+          onClick={handleLogout}
+          className="flex items-center gap-2 rounded-lg border border-[#E3D5BE] bg-[#FFFBF5] px-3 py-2 text-sm font-medium text-[#645B47] hover:bg-[#F5EBDA]"
+        >
+          <LogOut className="size-4" />
+          {t.logout}
+        </button>
+        {langToggle}
+      </div>
     </div>
   );
 
+  const summary = [
+    { key: "full", label: t.full, value: counts.full },
+    { key: "half", label: t.half, value: counts.half },
+    { key: "leave", label: t.leave, value: counts.leave },
+    { key: "unmarked", label: t.notMarked, value: counts.unmarked },
+  ];
+
   return (
-    <div className={embedded ? "text-[#2B1A12]" : "min-h-screen bg-[#FBF3E6] pb-28 text-[#2B1A12]"}>
+    <div
+      lang={lang}
+      style={bodyStyle}
+      className={embedded ? "text-[#2B1A12]" : "min-h-screen bg-[#FBF3E6] pb-28 text-[#2B1A12]"}
+    >
       <div className={embedded ? "max-w-3xl" : "mx-auto max-w-3xl px-4 pt-6"}>
         {header}
 
@@ -325,13 +628,13 @@ export function AttendanceBoard({
         {isOwner && (
           <div className="mt-5 rounded-xl border border-[#E8DCC8] bg-[#FFFBF5] p-3">
             <p className="mb-2 flex items-center gap-2 text-xs font-semibold text-[#8A7A63]">
-              <CalendarDays className="size-4" />
-              Choose any date to mark attendance
+              <CalendarDays className="size-4 shrink-0" />
+              {t.chooseDate}
             </p>
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                aria-label="Previous day"
+                aria-label={t.prevDay}
                 className={navBtn}
                 onClick={() => goToDate(addDays(day, -1))}
               >
@@ -346,7 +649,7 @@ export function AttendanceBoard({
               />
               <button
                 type="button"
-                aria-label="Next day"
+                aria-label={t.nextDay}
                 className={navBtn}
                 disabled={day >= today}
                 onClick={() => goToDate(addDays(day, 1))}
@@ -354,15 +657,15 @@ export function AttendanceBoard({
                 <ChevronRight className="size-4" />
               </button>
               <button type="button" className={chip} onClick={() => goToDate(today)}>
-                Today
+                {t.today}
               </button>
               <button type="button" className={chip} onClick={() => goToDate(addDays(today, -1))}>
-                Yesterday
+                {t.yesterday}
               </button>
             </div>
             {day < today && (
               <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
-                You are marking attendance for an earlier date. Changes are saved against that date.
+                {t.earlierWarning}
               </p>
             )}
           </div>
@@ -370,18 +673,13 @@ export function AttendanceBoard({
 
         {/* Summary */}
         <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
-          {[
-            ["Full", counts.full],
-            ["Half", counts.half],
-            ["Leave", counts.leave],
-            ["Not marked", counts.unmarked],
-          ].map(([label, value]) => (
+          {summary.map((s) => (
             <div
-              key={label}
+              key={s.key}
               className="rounded-xl border border-[#E8DCC8] bg-[#FFFBF5] px-3 py-2"
             >
-              <p className="text-xs text-[#8A7A63]">{label}</p>
-              <p className="text-xl font-bold text-[#510A06]">{value}</p>
+              <p className="text-xs text-[#8A7A63]">{s.label}</p>
+              <p className="text-xl font-bold text-[#510A06]">{s.value}</p>
             </div>
           ))}
         </div>
@@ -392,7 +690,7 @@ export function AttendanceBoard({
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by name or role"
+            placeholder={t.searchPlaceholder}
             className="h-11 w-full rounded-lg border border-[#E3D5BE] bg-[#FFFBF5] pl-10 pr-3 text-sm outline-none focus:border-[#C2A181]"
           />
         </div>
@@ -405,33 +703,33 @@ export function AttendanceBoard({
         <ul className="mt-4 space-y-3">
           {loading && (
             <li className="rounded-xl border border-dashed border-[#E3D5BE] p-8 text-center text-sm text-[#8A7A63]">
-              Loading employees...
+              {t.loadingEmployees}
             </li>
           )}
 
           {!loading && !shownError && employees.length === 0 && (
             <li className="rounded-xl border border-dashed border-[#D9C9AC] bg-[#FFFBF5] p-8 text-center">
-              <p className="font-semibold">No employees yet</p>
-              <p className="mt-1 text-sm text-[#8A7A63]">
-                Add employees to the "employees" collection in Firebase.
-              </p>
+              <p className="font-semibold">{t.noEmployeesTitle}</p>
+              <p className="mt-1 text-sm text-[#8A7A63]">{t.noEmployeesHint}</p>
               <button
                 onClick={addSamples}
                 className="mt-4 rounded-lg bg-[#510A06] px-4 py-2 text-sm font-semibold text-white hover:bg-[#6B1109]"
               >
-                Add 3 sample employees (testing)
+                {t.addSamples}
               </button>
             </li>
           )}
 
           {!loading && employees.length > 0 && filtered.length === 0 && (
             <li className="rounded-xl border border-dashed border-[#E3D5BE] p-8 text-center text-sm text-[#8A7A63]">
-              No employee matches "{search}".
+              {t.noMatch(search)}
             </li>
           )}
 
           {filtered.map((emp) => {
             const selected = statusOf(emp.id);
+            const isDraft = draft[emp.id] !== undefined;
+            const isSaved = !isDraft && recordByEmp.has(emp.id);
             return (
               <li
                 key={emp.id}
@@ -439,15 +737,24 @@ export function AttendanceBoard({
               >
                 <div className="flex min-w-0 items-center gap-3">
                   <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-[#510A06]/10 font-semibold text-[#510A06]">
-                    {emp.name.charAt(0).toUpperCase()}
+                    {initialOf(emp.name)}
                   </div>
                   <div className="min-w-0">
                     <p className="truncate font-semibold">{emp.name}</p>
                     <p className="truncate text-xs text-[#8A7A63]">{emp.role || "—"}</p>
+                    {isDraft && (
+                      <p className="mt-0.5 text-xs font-medium text-amber-700">{t.rowUnsaved}</p>
+                    )}
+                    {isSaved && (
+                      <p className="mt-0.5 flex items-center gap-1 text-xs font-medium text-green-700">
+                        <CheckCircle2 className="size-3" />
+                        {t.rowSaved}
+                      </p>
+                    )}
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2 sm:w-64">
+                <div className="grid grid-cols-3 gap-2 sm:w-72">
                   {OPTIONS.map((opt) => (
                     <button
                       key={opt.value}
@@ -459,7 +766,7 @@ export function AttendanceBoard({
                           : "border-[#E3D5BE] bg-white text-[#645B47] hover:bg-[#F5EBDA]"
                       }`}
                     >
-                      {opt.label}
+                      {t[opt.labelKey]}
                     </button>
                   ))}
                 </div>
@@ -472,6 +779,24 @@ export function AttendanceBoard({
       </div>
 
       {!embedded && submitBar}
+
+      <ResultModal
+        open={result !== null}
+        variant={result?.type === "error" ? "error" : "success"}
+        title={result?.type === "error" ? t.errorTitle : t.successTitle}
+        message={
+          result?.type === "error"
+            ? t.errorBody
+            : result?.type === "success"
+              ? t.successBody(result.count, formatDate(result.date, lang))
+              : ""
+        }
+        {...(result?.type === "error" && errorMessage !== undefined
+          ? { detail: errorMessage }
+          : {})}
+        okLabel={t.ok}
+        onClose={closeResult}
+      />
     </div>
   );
 }

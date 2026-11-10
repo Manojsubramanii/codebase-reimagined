@@ -90,7 +90,7 @@ const T: Record<Lang, Dict> = {
     phone: "Phone",
     payPeriod: "Pay period",
     earnings: "Earnings",
-    deductions: "Deductions",
+    deductions: "Reduction",
     amount: "Amount",
     baseMonthly: "Base monthly salary",
     partMonth: (d, n) => `Salary for ${d} of ${n} days`,
@@ -129,7 +129,7 @@ const T: Record<Lang, Dict> = {
     phone: "தொலைபேசி",
     payPeriod: "சம்பளக் காலம்",
     earnings: "வருமானம்",
-    deductions: "பிடித்தங்கள்",
+    deductions: "குறைப்பு",
     amount: "தொகை",
     baseMonthly: "அடிப்படை மாத சம்பளம்",
     partMonth: (d, n) => `${n} நாட்களில் ${d} நாட்களுக்கான சம்பளம்`,
@@ -237,7 +237,7 @@ function Sheet({ s, lang }: { s: SlipData; lang: Lang }) {
         </tbody>
       </table>
 
-      {/* Deductions */}
+      {/* Reduction (deductions) */}
       <table className="mt-4 w-full border-collapse">
         <thead>
           <tr>

@@ -18,7 +18,6 @@ import { Route as AppAdvancesRouteImport } from './routes/_app/advances'
 import { Route as AppDashboardRouteImport } from './routes/_app/dashboard'
 import { Route as AppEmergencyRouteImport } from './routes/_app/emergency'
 import { Route as AppHistoryRouteImport } from './routes/_app/history'
-import { Route as AppHrAttendanceRouteImport } from './routes/_app/hr-attendance'
 import { Route as AppMarkAttendanceRouteImport } from './routes/_app/mark-attendance'
 import { Route as AppPayrollRouteImport } from './routes/_app/payroll'
 import { Route as AppReportsRouteImport } from './routes/_app/reports'
@@ -72,11 +71,6 @@ const AppEmergencyRoute = AppEmergencyRouteImport.update({
 const AppHistoryRoute = AppHistoryRouteImport.update({
   id: '/history',
   path: '/history',
-  getParentRoute: () => AppRouteRoute,
-} as any)
-const AppHrAttendanceRoute = AppHrAttendanceRouteImport.update({
-  id: '/hr-attendance',
-  path: '/hr-attendance',
   getParentRoute: () => AppRouteRoute,
 } as any)
 const AppMarkAttendanceRoute = AppMarkAttendanceRouteImport.update({
@@ -139,7 +133,6 @@ export interface FileRoutesByFullPath {
   '/dashboard': typeof AppDashboardRoute
   '/emergency': typeof AppEmergencyRoute
   '/history': typeof AppHistoryRoute
-  '/hr-attendance': typeof AppHrAttendanceRoute
   '/mark-attendance': typeof AppMarkAttendanceRoute
   '/payroll': typeof AppPayrollRoute
   '/reports': typeof AppReportsRoute
@@ -160,7 +153,6 @@ export interface FileRoutesByTo {
   '/dashboard': typeof AppDashboardRoute
   '/emergency': typeof AppEmergencyRoute
   '/history': typeof AppHistoryRoute
-  '/hr-attendance': typeof AppHrAttendanceRoute
   '/mark-attendance': typeof AppMarkAttendanceRoute
   '/payroll': typeof AppPayrollRoute
   '/reports': typeof AppReportsRoute
@@ -183,7 +175,6 @@ export interface FileRoutesById {
   '/_app/dashboard': typeof AppDashboardRoute
   '/_app/emergency': typeof AppEmergencyRoute
   '/_app/history': typeof AppHistoryRoute
-  '/_app/hr-attendance': typeof AppHrAttendanceRoute
   '/_app/mark-attendance': typeof AppMarkAttendanceRoute
   '/_app/payroll': typeof AppPayrollRoute
   '/_app/reports': typeof AppReportsRoute
@@ -206,7 +197,6 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/emergency'
     | '/history'
-    | '/hr-attendance'
     | '/mark-attendance'
     | '/payroll'
     | '/reports'
@@ -227,7 +217,6 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/emergency'
     | '/history'
-    | '/hr-attendance'
     | '/mark-attendance'
     | '/payroll'
     | '/reports'
@@ -249,7 +238,6 @@ export interface FileRouteTypes {
     | '/_app/dashboard'
     | '/_app/emergency'
     | '/_app/history'
-    | '/_app/hr-attendance'
     | '/_app/mark-attendance'
     | '/_app/payroll'
     | '/_app/reports'
@@ -336,13 +324,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppHistoryRouteImport
       parentRoute: typeof AppRouteRoute
     }
-    '/_app/hr-attendance': {
-      id: '/_app/hr-attendance'
-      path: '/hr-attendance'
-      fullPath: '/hr-attendance'
-      preLoaderRoute: typeof AppHrAttendanceRouteImport
-      parentRoute: typeof AppRouteRoute
-    }
     '/_app/mark-attendance': {
       id: '/_app/mark-attendance'
       path: '/mark-attendance'
@@ -421,7 +402,6 @@ interface AppRouteRouteChildren {
   AppDashboardRoute: typeof AppDashboardRoute
   AppEmergencyRoute: typeof AppEmergencyRoute
   AppHistoryRoute: typeof AppHistoryRoute
-  AppHrAttendanceRoute: typeof AppHrAttendanceRoute
   AppMarkAttendanceRoute: typeof AppMarkAttendanceRoute
   AppPayrollRoute: typeof AppPayrollRoute
   AppReportsRoute: typeof AppReportsRoute
@@ -438,7 +418,6 @@ const AppRouteRouteChildren: AppRouteRouteChildren = {
   AppDashboardRoute: AppDashboardRoute,
   AppEmergencyRoute: AppEmergencyRoute,
   AppHistoryRoute: AppHistoryRoute,
-  AppHrAttendanceRoute: AppHrAttendanceRoute,
   AppMarkAttendanceRoute: AppMarkAttendanceRoute,
   AppPayrollRoute: AppPayrollRoute,
   AppReportsRoute: AppReportsRoute,

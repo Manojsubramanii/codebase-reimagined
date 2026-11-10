@@ -5,11 +5,17 @@ import { EmployeeAvatar } from "@/components/EmployeeAvatar";
 import { StatusBadge } from "@/components/employee-bits";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useDB } from "@/lib/db";
 import { useEmployees } from "@/services/employeeService";
+import { useEmergencies } from "@/services/emergencyService";
+import { useAdvances } from "@/services/advanceService";
+import { addDays } from "@/services/attendanceService";
+import {
+  useEmployeeAttendance,
+  useEmployeePayroll,
+  useEmployeeWages,
+} from "@/services/employeeHistoryService";
 import { emergencyStatus, fmtDate, inr, todayISO } from "@/lib/calc";
 import { SALARY_TYPES } from "@/lib/types";
-import { useEmergencies } from "@/services/emergencyService";
 
 export const Route = createFileRoute("/_app/employees/$id/")({
   head: () => ({
@@ -31,38 +37,70 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
 function Panel({ children }: { children: React.ReactNode }) {
   return <div className="rounded-xl bg-card border border-border p-4 shadow-card">{children}</div>;
 }
-function List<T>({ items, empty, icon, render }: { items: T[]; empty: string; icon: typeof Users; render: (t: T) => React.ReactNode }) {
+function List<T>({ items, loading, empty, icon, render }: { items: T[]; loading?: boolean; empty: string; icon: typeof Users; render: (t: T) => React.ReactNode }) {
+  if (loading) return <p className="text-muted-foreground">Loading...</p>;
   if (!items.length) return <EmptyState icon={icon} title={empty} />;
   return <Panel><ul className="divide-y divide-border">{items.map(render)}</ul></Panel>;
 }
 
-const ATT = { full_day: "Full Day", half_day: "Half Day", leave: "Leave" } as const;
+const ATT = { full: "Full Day", half: "Half Day", leave: "Leave" } as const;
 
 function Profile() {
   const { id } = Route.useParams();
-  const db = useDB(); // attendance, wages, payroll etc. still come from local storage for now
-  const { items, loading } = useEmployees();
+
+  // Everything below is live from Firebase
+  const { items, loading, error: empError } = useEmployees();
+  const attendance = useEmployeeAttendance(id);
+  const wageRecs = useEmployeeWages(id);
+  const payroll = useEmployeePayroll(id);
+  const advances = useAdvances();
+  const emergencies = useEmergencies();
 
   if (loading) return <p className="text-muted-foreground">Loading...</p>;
 
   const rec = items.find((r) => r.employee.id === id);
-  if (!rec) return <EmptyState icon={Users} title="Employee not found" action={<Link className="text-primary underline" to="/employees">Back to employees</Link>} />;
+  if (!rec) {
+    return (
+      <EmptyState
+        icon={Users}
+        title={empError || "Employee not found"}
+        action={<Link className="text-primary underline" to="/employees">Back to employees</Link>}
+      />
+    );
+  }
 
   const e = rec.employee;
   const s = rec.settings;
   const left = !!e.leavingDate && e.leavingDate < todayISO();
-  const att = db.attendance.filter((a) => a.employeeId === id).sort((a, b) => b.date.localeCompare(a.date));
-  const wages = [
-    ...db.dailyWages.filter((w) => w.employeeId === id).map((w) => ({ id: w.id, when: fmtDate(w.date), kind: "Daily", amount: w.amount, status: w.status, sort: w.date })),
-    ...db.weeklyWages.filter((w) => w.employeeId === id).map((w) => ({ id: w.id, when: `${fmtDate(w.weekStart)} – ${fmtDate(w.weekEnd)}`, kind: "Weekly", amount: w.amount, status: w.status, sort: w.weekStart })),
-  ].sort((a, b) => b.sort.localeCompare(a.sort));
-  const prev = db.previousAmounts.filter((p) => p.employeeId === id).sort((a, b) => b.date.localeCompare(a.date));
-  const outstandingPrev = prev.filter((p) => !p.deductedInPayrollId).reduce((t, p) => t + p.amount, 0);
-  const advs = db.emergencyAdvances.filter((a) => a.employeeId === id);
-  const pay = db.payroll.filter((p) => p.employeeId === id).sort((a, b) => b.month.localeCompare(a.month));
+  const loadError = attendance.error || wageRecs.error || payroll.error || advances.error || emergencies.error;
+
+  const att = [...attendance.records].sort((a, b) => b.date.localeCompare(a.date));
+
+  // The wages collection only stores paid / not paid, so the amount comes from the salary rate
+  const wages = wageRecs.records
+    .map((w) => ({
+      id: w.id,
+      kind: w.type === "daily" ? "Daily" : "Weekly",
+      when: w.type === "daily" ? fmtDate(w.period) : `${fmtDate(w.period)} – ${fmtDate(addDays(w.period, 6))}`,
+      amount: w.type === "daily" ? s?.dailyRate ?? null : s?.weeklyRate ?? null,
+      paid: w.paid,
+      sort: w.period,
+    }))
+    .sort((a, b) => b.sort.localeCompare(a.sort));
+
+  // "Previous Amount" is the advances collection
+  const prev = advances.records.filter((a) => a.employeeId === id); // already newest first
+  const outstandingPrev = prev.filter((p) => !p.deducted).reduce((t, p) => t + p.amount, 0);
+
+  const advs = emergencies.advances.filter((a) => a.employeeId === id);
+  const pay = [...payroll.records].sort((a, b) => b.month.localeCompare(a.month));
 
   return (
     <>
+      {loadError && (
+        <div className="rounded-xl border border-destructive/40 bg-destructive/10 text-destructive text-sm p-3 mb-4">{loadError}</div>
+      )}
+
       <div className="rounded-2xl bg-card border border-border p-4 md:p-6 shadow-card flex flex-col sm:flex-row sm:items-center gap-4 mb-4">
         <EmployeeAvatar name={e.name} photo={e.photo} className="size-20 text-2xl" />
         <div className="flex-1 min-w-0">
@@ -98,23 +136,23 @@ function Profile() {
             {s.dailyRate != null && <Row label="Daily Wage Rate" value={inr(s.dailyRate)} />}
             {s.weeklyRate != null && <Row label="Weekly Wage Rate" value={inr(s.weeklyRate)} />}
             <Row label="Advance Limit" value={inr(s.advanceLimit)} />
-            <Row label="Outstanding Previous Amount" value={inr(outstandingPrev)} />
-            <Row label="Remaining Permitted Limit" value={inr(Math.max(0, s.advanceLimit - outstandingPrev))} />
+            <Row label="Outstanding Previous Amount" value={advances.loading ? "Loading..." : inr(outstandingPrev)} />
+            <Row label="Remaining Permitted Limit" value={advances.loading ? "Loading..." : inr(Math.max(0, s.advanceLimit - outstandingPrev))} />
           </> : <p className="text-muted-foreground">No salary details set.</p>}
         </Panel></TabsContent>
 
         <TabsContent value="attendance" className="mt-4">
-          <List items={att} icon={CalendarCheck} empty="No attendance recorded yet" render={(a) => <li key={a.id} className="py-3 flex justify-between"><span>{fmtDate(a.date)}</span><span className="font-medium">{ATT[a.type]}</span></li>} />
+          <List items={att} loading={attendance.loading} icon={CalendarCheck} empty="No attendance recorded yet" render={(a) => <li key={a.id} className="py-3 flex justify-between"><span>{fmtDate(a.date)}</span><span className="font-medium">{ATT[a.status]}</span></li>} />
         </TabsContent>
         <TabsContent value="wages" className="mt-4">
-          <List items={wages} icon={Wallet} empty="No daily or weekly wage records" render={(w) => <li key={w.id} className="py-3 flex justify-between gap-3"><div><div className="font-medium">{w.kind} wage</div><div className="text-xs text-muted-foreground">{w.when}</div></div><div className="text-right"><div className="font-semibold">{inr(w.amount)}</div><div className="text-xs capitalize">{w.status}</div></div></li>} />
+          <List items={wages} loading={wageRecs.loading} icon={Wallet} empty="No daily or weekly wage records" render={(w) => <li key={w.id} className="py-3 flex justify-between gap-3"><div><div className="font-medium">{w.kind} wage</div><div className="text-xs text-muted-foreground">{w.when}</div></div><div className="text-right"><div className="font-semibold">{w.amount != null ? inr(w.amount) : "—"}</div><div className={`text-xs ${w.paid ? "text-success" : "text-warning"}`}>{w.paid ? "Paid" : "Not paid"}</div></div></li>} />
         </TabsContent>
         <TabsContent value="previous" className="mt-4">
-          <List items={prev} icon={HandCoins} empty="No previous amount taken" render={(p) => <li key={p.id} className="py-3 flex justify-between"><span>{fmtDate(p.date)}</span><span className="text-right"><span className="font-semibold">{inr(p.amount)}</span><span className="block text-xs text-muted-foreground">{p.deductedInPayrollId ? "Deducted" : "Outstanding"}</span></span></li>} />
+          <List items={prev} loading={advances.loading} icon={HandCoins} empty="No previous amount taken" render={(p) => <li key={p.id} className="py-3 flex justify-between"><span>{fmtDate(p.date)}</span><span className="text-right"><span className="font-semibold">{inr(p.amount)}</span><span className="block text-xs text-muted-foreground">{p.deducted ? "Deducted" : "Outstanding"}</span></span></li>} />
         </TabsContent>
         <TabsContent value="emergency" className="mt-4">
-          <List items={advs} icon={LifeBuoy} empty="No emergency repayment" render={(a) => {
-            const st = emergencyStatus(a, db.emergencyRepayments);
+          <List items={advs} loading={emergencies.loading} icon={LifeBuoy} empty="No emergency repayment" render={(a) => {
+            const st = emergencyStatus(a, emergencies.repayments);
             return <li key={a.id} className="py-3 space-y-1">
               <div className="flex justify-between"><span className="font-semibold">{inr(a.amount)}</span><span className={st.status === "Active" ? "text-warning font-medium" : "text-success font-medium"}>{st.status}</span></div>
               <div className="text-sm text-muted-foreground">{inr(a.monthlyRepayment)}/month · {a.durationMonths} months · from {a.startMonth}</div>
@@ -123,7 +161,7 @@ function Profile() {
           }} />
         </TabsContent>
         <TabsContent value="payroll" className="mt-4">
-          <List items={pay} icon={Receipt} empty="No monthly salary records yet" render={(p) => <li key={p.id} className="py-3 flex justify-between"><span>{p.month}</span><span className="text-right"><span className="font-semibold">{inr(p.netSalary)}</span><span className="block text-xs capitalize text-muted-foreground">{p.status}</span></span></li>} />
+          <List items={pay} loading={payroll.loading} icon={Receipt} empty="No monthly salary records yet" render={(p) => <li key={p.id} className="py-3 flex justify-between"><span>{p.month}</span><span className="text-right"><span className="font-semibold">{inr(p.netSalary)}</span><span className="block text-xs capitalize text-muted-foreground">{p.status}</span></span></li>} />
         </TabsContent>
       </Tabs>
     </>

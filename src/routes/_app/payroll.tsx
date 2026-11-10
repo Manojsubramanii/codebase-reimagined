@@ -36,7 +36,9 @@ function Detail({ children }: { children: React.ReactNode }) {
 }
 
 function PayrollPage() {
-  const { items, loading: empLoading, error: empError } = useEmployees();
+  // `all` includes employees who have left, so their final salary and payslip stay available.
+  // The month filter below decides who is actually paid in the selected month.
+  const { all: items, loading: empLoading, error: empError } = useEmployees();
   const adv = useAdvances();
   const emg = useEmergencies();
   const [month, setMonth] = useState(thisMonth());

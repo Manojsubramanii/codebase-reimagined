@@ -5,8 +5,11 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDocs,
   onSnapshot,
+  query,
   serverTimestamp,
+  where,
 } from "firebase/firestore";
 // @ts-ignore -- the JavaScript Firebase module has no declaration file.
 import { auth, db } from "../lib/firebase";
@@ -29,6 +32,18 @@ export function advanceError(err: unknown) {
     return "Firestore blocked this. Check your Firestore rules.";
   }
   return err instanceof Error ? err.message : "Something went wrong.";
+}
+
+/** Thrown when an advance would push the employee over their advance limit. */
+export class AdvanceLimitError extends Error {
+  limit: number;
+  used: number;
+  constructor(limit: number, used: number) {
+    super(`This goes over the advance limit of ₹${limit}. Already pending: ₹${used}.`);
+    this.name = "AdvanceLimitError";
+    this.limit = limit;
+    this.used = used;
+  }
 }
 
 /** Live list of all advances (newest first). Updates by itself. */
@@ -90,14 +105,36 @@ export function useAdvances() {
   return { records, loading, error };
 }
 
-/** Same document shape the manager page saves. */
-export async function addAdvance(input: {
-  employeeId: string;
-  employeeName: string;
-  amount: number;
-  date: string;
-  note: string;
-}) {
+/**
+ * Saves an advance. Same document shape as before.
+ * `limit` is the employee's advance limit (settings.advanceLimit); 0 / missing = no limit.
+ * The pending total is read from Firestore right before saving, so a stale screen
+ * cannot get past the limit.
+ */
+export async function addAdvance(
+  input: {
+    employeeId: string;
+    employeeName: string;
+    amount: number;
+    date: string;
+    note: string;
+  },
+  limit = 0,
+) {
+  if (!(input.amount > 0)) throw new Error("Enter an amount greater than 0.");
+
+  if (limit > 0) {
+    const snap = await getDocs(
+      query(
+        collection(db, "advances"),
+        where("employeeId", "==", input.employeeId),
+        where("deducted", "==", false),
+      ),
+    );
+    const used = snap.docs.reduce((s, d) => s + Number(d.data()["amount"] ?? 0), 0);
+    if (used + input.amount > limit) throw new AdvanceLimitError(limit, used);
+  }
+
   await addDoc(collection(db, "advances"), {
     ...input,
     deducted: false,

@@ -59,7 +59,7 @@ function AdvancesPage() {
     round2(records.filter((r) => r.employeeId === id && !r.deducted).reduce((t, r) => t + r.amount, 0));
 
   const selected = items.find((r) => r.employee.id === emp);
-  const limit = selected?.settings?.advanceLimit ?? 0;
+  const limit = selected?.settings?.advanceLimit ?? 0; // 0 = no limit
   const pending = emp ? pendingFor(emp) : 0;
   const amt = Number(amount);
   const over = limit > 0 && pending + amt > limit;
@@ -89,13 +89,17 @@ function AdvancesPage() {
     }
     setSaving(true);
     try {
-      await addAdvance({
-        employeeId: selected.employee.id,
-        employeeName: selected.employee.name,
-        amount: amt,
-        date,
-        note: note.trim(),
-      });
+      // The service re-checks the limit against Firestore before saving
+      await addAdvance(
+        {
+          employeeId: selected.employee.id,
+          employeeName: selected.employee.name,
+          amount: amt,
+          date,
+          note: note.trim(),
+        },
+        limit,
+      );
       toast.success("Advance saved. It will be taken from the next salary.");
       setAmount("");
       setNote("");
@@ -156,10 +160,12 @@ function AdvancesPage() {
         {emp && (
           <p className={over ? "mt-2 text-sm text-destructive" : "mt-2 text-sm text-muted-foreground"}>
             Already pending: {inr(pending)}
-            {limit > 0 ? ` · Limit ${inr(limit)}` : " · No limit set"}
+            {limit > 0
+              ? ` · Limit ${inr(limit)} · Can still give ${inr(Math.max(0, limit - pending))}`
+              : " · No limit set"}
           </p>
         )}
-        <Button className="mt-3 h-12 w-full md:w-auto" onClick={add} disabled={saving}>
+        <Button className="mt-3 h-12 w-full md:w-auto" onClick={add} disabled={saving || over}>
           {saving ? "Saving..." : "Save advance"}
         </Button>
       </Panel>

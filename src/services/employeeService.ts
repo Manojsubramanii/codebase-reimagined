@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { onAuthStateChanged } from "firebase/auth";
 import {
   collection,
@@ -22,6 +22,37 @@ export type EmployeeRecord = {
 };
 
 const digits = (s: string) => s.replace(/\D/g, "");
+
+// Today as YYYY-MM-DD in the device's local time
+function localToday() {
+  const d = new Date();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${m}-${day}`;
+}
+
+/**
+ * True when the employee has already left: the leaving date is before `on` (default today).
+ * On the leaving date itself they still count as working.
+ */
+export function hasLeft(e: { leavingDate?: string | null | undefined }, on = localToday()) {
+  return !!e.leavingDate && e.leavingDate < on;
+}
+
+/**
+ * For payroll: true when the employee was still employed at any point in this month (YYYY-MM).
+ * Someone who left on the 12th is still paid for that month.
+ */
+export function workedInMonth(
+  e: { joiningDate?: string | undefined; leavingDate?: string | null | undefined },
+  month: string,
+) {
+  const firstDay = `${month}-01`;
+  const lastDay = `${month}-31`; // string compare, so 31 works for every month
+  if (e.joiningDate && e.joiningDate > lastDay) return false;
+  if (e.leavingDate && e.leavingDate < firstDay) return false;
+  return true;
+}
 
 // Used by the manager's Wages tab: which list the employee belongs in
 function wageTypeOf(s: SalarySettings | undefined): string {
@@ -102,9 +133,16 @@ export function errorMessage(err: unknown) {
   return err instanceof Error ? err.message : "Something went wrong.";
 }
 
-/** Live list of employees. Updates by itself when anything changes. */
-export function useEmployees() {
-  const [items, setItems] = useState<EmployeeRecord[]>([]);
+/**
+ * Live list of employees. Updates by itself when anything changes.
+ *
+ * By default employees who have already left are NOT included in `items`, so every page
+ * that lists people shows only current staff. Use `all` (everyone, including former
+ * employees) for payroll, payslips and history, or pass { includeLeft: true }.
+ */
+export function useEmployees(options: { includeLeft?: boolean } = {}) {
+  const includeLeft = options.includeLeft === true;
+  const [all, setAll] = useState<EmployeeRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -117,7 +155,7 @@ export function useEmployees() {
       unsubSnap = undefined;
 
       if (!user) {
-        setItems([]);
+        setAll([]);
         setError("You are signed out. Please log in again.");
         setLoading(false);
         return;
@@ -126,7 +164,7 @@ export function useEmployees() {
       unsubSnap = onSnapshot(
         collection(db, "employees"),
         (snap) => {
-          setItems(snap.docs.map((d) => fromDoc(d.id, d.data())));
+          setAll(snap.docs.map((d) => fromDoc(d.id, d.data())));
           setError("");
           setLoading(false);
         },
@@ -144,7 +182,12 @@ export function useEmployees() {
     };
   }, []);
 
-  return { items, loading, error };
+  const items = useMemo(
+    () => (includeLeft ? all : all.filter((r) => !hasLeft(r.employee))),
+    [all, includeLeft],
+  );
+
+  return { items, all, loading, error };
 }
 
 /** Add a new employee or update an existing one (same id). */
