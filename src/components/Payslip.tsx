@@ -195,7 +195,7 @@ function Sheet({ s, lang }: { s: SlipData; lang: Lang }) {
       {/* Header */}
       <div className="flex items-start justify-between border-b-2 border-black pb-3">
         <div className="brand-print">
-          <BrandLogo size="sm" theme="mono" />
+          <BrandLogo size="sm" theme="mono" tamil={lang === "ta"} />
           <div className="text-xs text-neutral-600">{t.tagline}</div>
         </div>
         <div className="text-right">
