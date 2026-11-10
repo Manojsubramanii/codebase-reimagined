@@ -78,7 +78,7 @@ function EmergencyPage() {
   const repaid = round2(forEmp.reduce((t, i) => t + i.repaid, 0));
   const owed = round2(forEmp.reduce((t, i) => t + i.owed, 0));
 
-  const addAdvance = async () => {
+  const addAdvance = async (): Promise<any> => {
     const amount = round2(Number(fAmount));
     const monthly = round2(Number(fMonthly));
     const months = Number(fMonths);
@@ -193,7 +193,7 @@ function AdvanceCard({ item, name, isOwner }: { item: Item; name: string; isOwne
   const paused = [...a.pausedMonths].sort();
   const isPaused = a.pausedMonths.includes(pauseMonth);
 
-  const repay = async () => {
+  const repay = async (): Promise<any> => {
     const amount = round2(Number(repAmt || monthlyDue));
     if (!/^\d{4}-\d{2}$/.test(repMonth)) return toast.error("Choose the month.");
     if (!(amount > 0)) return toast.error("Enter an amount.");
