@@ -10,33 +10,265 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AppRouteRouteImport } from './routes/_app/route'
+import { Route as HrRouteImport } from './routes/hr'
+import { Route as LoginRouteImport } from './routes/login'
+import { Route as ManagerRouteImport } from './routes/manager'
+import { Route as AppAdvancesRouteImport } from './routes/_app/advances'
+import { Route as AppDashboardRouteImport } from './routes/_app/dashboard'
+import { Route as AppEmergencyRouteImport } from './routes/_app/emergency'
+import { Route as AppHistoryRouteImport } from './routes/_app/history'
+import { Route as AppHrAttendanceRouteImport } from './routes/_app/hr-attendance'
+import { Route as AppMarkAttendanceRouteImport } from './routes/_app/mark-attendance'
+import { Route as AppPayrollRouteImport } from './routes/_app/payroll'
+import { Route as AppReportsRouteImport } from './routes/_app/reports'
+import { Route as AppSettingsRouteImport } from './routes/_app/settings'
+import { Route as AppWagesRouteImport } from './routes/_app/wages'
+import { Route as OwnerAttendanceRouteImport } from './routes/owner.attendance'
+import { Route as AppEmployeesIndexRouteImport } from './routes/_app/employees/index'
+import { Route as AppEmployeesNewRouteImport } from './routes/_app/employees/new'
+import { Route as AppEmployeesIdIndexRouteImport } from './routes/_app/employees/$id.index'
+import { Route as AppEmployeesIdEditRouteImport } from './routes/_app/employees/$id.edit'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AppRouteRoute = AppRouteRouteImport.update({
+  id: '/_app',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const HrRoute = HrRouteImport.update({
+  id: '/hr',
+  path: '/hr',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LoginRoute = LoginRouteImport.update({
+  id: '/login',
+  path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ManagerRoute = ManagerRouteImport.update({
+  id: '/manager',
+  path: '/manager',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AppAdvancesRoute = AppAdvancesRouteImport.update({
+  id: '/advances',
+  path: '/advances',
+  getParentRoute: () => AppRouteRoute,
+} as any)
+const AppDashboardRoute = AppDashboardRouteImport.update({
+  id: '/dashboard',
+  path: '/dashboard',
+  getParentRoute: () => AppRouteRoute,
+} as any)
+const AppEmergencyRoute = AppEmergencyRouteImport.update({
+  id: '/emergency',
+  path: '/emergency',
+  getParentRoute: () => AppRouteRoute,
+} as any)
+const AppHistoryRoute = AppHistoryRouteImport.update({
+  id: '/history',
+  path: '/history',
+  getParentRoute: () => AppRouteRoute,
+} as any)
+const AppHrAttendanceRoute = AppHrAttendanceRouteImport.update({
+  id: '/hr-attendance',
+  path: '/hr-attendance',
+  getParentRoute: () => AppRouteRoute,
+} as any)
+const AppMarkAttendanceRoute = AppMarkAttendanceRouteImport.update({
+  id: '/mark-attendance',
+  path: '/mark-attendance',
+  getParentRoute: () => AppRouteRoute,
+} as any)
+const AppPayrollRoute = AppPayrollRouteImport.update({
+  id: '/payroll',
+  path: '/payroll',
+  getParentRoute: () => AppRouteRoute,
+} as any)
+const AppReportsRoute = AppReportsRouteImport.update({
+  id: '/reports',
+  path: '/reports',
+  getParentRoute: () => AppRouteRoute,
+} as any)
+const AppSettingsRoute = AppSettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => AppRouteRoute,
+} as any)
+const AppWagesRoute = AppWagesRouteImport.update({
+  id: '/wages',
+  path: '/wages',
+  getParentRoute: () => AppRouteRoute,
+} as any)
+const OwnerAttendanceRoute = OwnerAttendanceRouteImport.update({
+  id: '/owner/attendance',
+  path: '/owner/attendance',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AppEmployeesIndexRoute = AppEmployeesIndexRouteImport.update({
+  id: '/employees/',
+  path: '/employees/',
+  getParentRoute: () => AppRouteRoute,
+} as any)
+const AppEmployeesNewRoute = AppEmployeesNewRouteImport.update({
+  id: '/employees/new',
+  path: '/employees/new',
+  getParentRoute: () => AppRouteRoute,
+} as any)
+const AppEmployeesIdIndexRoute = AppEmployeesIdIndexRouteImport.update({
+  id: '/employees/$id/',
+  path: '/employees/$id/',
+  getParentRoute: () => AppRouteRoute,
+} as any)
+const AppEmployeesIdEditRoute = AppEmployeesIdEditRouteImport.update({
+  id: '/employees/$id/edit',
+  path: '/employees/$id/edit',
+  getParentRoute: () => AppRouteRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/hr': typeof HrRoute
+  '/login': typeof LoginRoute
+  '/manager': typeof ManagerRoute
+  '/advances': typeof AppAdvancesRoute
+  '/dashboard': typeof AppDashboardRoute
+  '/emergency': typeof AppEmergencyRoute
+  '/history': typeof AppHistoryRoute
+  '/hr-attendance': typeof AppHrAttendanceRoute
+  '/mark-attendance': typeof AppMarkAttendanceRoute
+  '/payroll': typeof AppPayrollRoute
+  '/reports': typeof AppReportsRoute
+  '/settings': typeof AppSettingsRoute
+  '/wages': typeof AppWagesRoute
+  '/owner/attendance': typeof OwnerAttendanceRoute
+  '/employees/new': typeof AppEmployeesNewRoute
+  '/employees/': typeof AppEmployeesIndexRoute
+  '/employees/$id/edit': typeof AppEmployeesIdEditRoute
+  '/employees/$id/': typeof AppEmployeesIdIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/hr': typeof HrRoute
+  '/login': typeof LoginRoute
+  '/manager': typeof ManagerRoute
+  '/advances': typeof AppAdvancesRoute
+  '/dashboard': typeof AppDashboardRoute
+  '/emergency': typeof AppEmergencyRoute
+  '/history': typeof AppHistoryRoute
+  '/hr-attendance': typeof AppHrAttendanceRoute
+  '/mark-attendance': typeof AppMarkAttendanceRoute
+  '/payroll': typeof AppPayrollRoute
+  '/reports': typeof AppReportsRoute
+  '/settings': typeof AppSettingsRoute
+  '/wages': typeof AppWagesRoute
+  '/owner/attendance': typeof OwnerAttendanceRoute
+  '/employees/new': typeof AppEmployeesNewRoute
+  '/employees': typeof AppEmployeesIndexRoute
+  '/employees/$id/edit': typeof AppEmployeesIdEditRoute
+  '/employees/$id': typeof AppEmployeesIdIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/_app': typeof AppRouteRouteWithChildren
+  '/hr': typeof HrRoute
+  '/login': typeof LoginRoute
+  '/manager': typeof ManagerRoute
+  '/_app/advances': typeof AppAdvancesRoute
+  '/_app/dashboard': typeof AppDashboardRoute
+  '/_app/emergency': typeof AppEmergencyRoute
+  '/_app/history': typeof AppHistoryRoute
+  '/_app/hr-attendance': typeof AppHrAttendanceRoute
+  '/_app/mark-attendance': typeof AppMarkAttendanceRoute
+  '/_app/payroll': typeof AppPayrollRoute
+  '/_app/reports': typeof AppReportsRoute
+  '/_app/settings': typeof AppSettingsRoute
+  '/_app/wages': typeof AppWagesRoute
+  '/owner/attendance': typeof OwnerAttendanceRoute
+  '/_app/employees/new': typeof AppEmployeesNewRoute
+  '/_app/employees/': typeof AppEmployeesIndexRoute
+  '/_app/employees/$id/edit': typeof AppEmployeesIdEditRoute
+  '/_app/employees/$id/': typeof AppEmployeesIdIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths:
+    | '/'
+    | '/hr'
+    | '/login'
+    | '/manager'
+    | '/advances'
+    | '/dashboard'
+    | '/emergency'
+    | '/history'
+    | '/hr-attendance'
+    | '/mark-attendance'
+    | '/payroll'
+    | '/reports'
+    | '/settings'
+    | '/wages'
+    | '/owner/attendance'
+    | '/employees/new'
+    | '/employees/'
+    | '/employees/$id/edit'
+    | '/employees/$id/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to:
+    | '/'
+    | '/hr'
+    | '/login'
+    | '/manager'
+    | '/advances'
+    | '/dashboard'
+    | '/emergency'
+    | '/history'
+    | '/hr-attendance'
+    | '/mark-attendance'
+    | '/payroll'
+    | '/reports'
+    | '/settings'
+    | '/wages'
+    | '/owner/attendance'
+    | '/employees/new'
+    | '/employees'
+    | '/employees/$id/edit'
+    | '/employees/$id'
+  id:
+    | '__root__'
+    | '/'
+    | '/_app'
+    | '/hr'
+    | '/login'
+    | '/manager'
+    | '/_app/advances'
+    | '/_app/dashboard'
+    | '/_app/emergency'
+    | '/_app/history'
+    | '/_app/hr-attendance'
+    | '/_app/mark-attendance'
+    | '/_app/payroll'
+    | '/_app/reports'
+    | '/_app/settings'
+    | '/_app/wages'
+    | '/owner/attendance'
+    | '/_app/employees/new'
+    | '/_app/employees/'
+    | '/_app/employees/$id/edit'
+    | '/_app/employees/$id/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AppRouteRoute: typeof AppRouteRouteWithChildren
+  HrRoute: typeof HrRoute
+  LoginRoute: typeof LoginRoute
+  ManagerRoute: typeof ManagerRoute
+  OwnerAttendanceRoute: typeof OwnerAttendanceRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +280,187 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_app': {
+      id: '/_app'
+      path: ''
+      fullPath: '/'
+      preLoaderRoute: typeof AppRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/hr': {
+      id: '/hr'
+      path: '/hr'
+      fullPath: '/hr'
+      preLoaderRoute: typeof HrRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/manager': {
+      id: '/manager'
+      path: '/manager'
+      fullPath: '/manager'
+      preLoaderRoute: typeof ManagerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_app/advances': {
+      id: '/_app/advances'
+      path: '/advances'
+      fullPath: '/advances'
+      preLoaderRoute: typeof AppAdvancesRouteImport
+      parentRoute: typeof AppRouteRoute
+    }
+    '/_app/dashboard': {
+      id: '/_app/dashboard'
+      path: '/dashboard'
+      fullPath: '/dashboard'
+      preLoaderRoute: typeof AppDashboardRouteImport
+      parentRoute: typeof AppRouteRoute
+    }
+    '/_app/emergency': {
+      id: '/_app/emergency'
+      path: '/emergency'
+      fullPath: '/emergency'
+      preLoaderRoute: typeof AppEmergencyRouteImport
+      parentRoute: typeof AppRouteRoute
+    }
+    '/_app/history': {
+      id: '/_app/history'
+      path: '/history'
+      fullPath: '/history'
+      preLoaderRoute: typeof AppHistoryRouteImport
+      parentRoute: typeof AppRouteRoute
+    }
+    '/_app/hr-attendance': {
+      id: '/_app/hr-attendance'
+      path: '/hr-attendance'
+      fullPath: '/hr-attendance'
+      preLoaderRoute: typeof AppHrAttendanceRouteImport
+      parentRoute: typeof AppRouteRoute
+    }
+    '/_app/mark-attendance': {
+      id: '/_app/mark-attendance'
+      path: '/mark-attendance'
+      fullPath: '/mark-attendance'
+      preLoaderRoute: typeof AppMarkAttendanceRouteImport
+      parentRoute: typeof AppRouteRoute
+    }
+    '/_app/payroll': {
+      id: '/_app/payroll'
+      path: '/payroll'
+      fullPath: '/payroll'
+      preLoaderRoute: typeof AppPayrollRouteImport
+      parentRoute: typeof AppRouteRoute
+    }
+    '/_app/reports': {
+      id: '/_app/reports'
+      path: '/reports'
+      fullPath: '/reports'
+      preLoaderRoute: typeof AppReportsRouteImport
+      parentRoute: typeof AppRouteRoute
+    }
+    '/_app/settings': {
+      id: '/_app/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof AppSettingsRouteImport
+      parentRoute: typeof AppRouteRoute
+    }
+    '/_app/wages': {
+      id: '/_app/wages'
+      path: '/wages'
+      fullPath: '/wages'
+      preLoaderRoute: typeof AppWagesRouteImport
+      parentRoute: typeof AppRouteRoute
+    }
+    '/owner/attendance': {
+      id: '/owner/attendance'
+      path: '/owner/attendance'
+      fullPath: '/owner/attendance'
+      preLoaderRoute: typeof OwnerAttendanceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_app/employees/': {
+      id: '/_app/employees/'
+      path: '/employees'
+      fullPath: '/employees/'
+      preLoaderRoute: typeof AppEmployeesIndexRouteImport
+      parentRoute: typeof AppRouteRoute
+    }
+    '/_app/employees/new': {
+      id: '/_app/employees/new'
+      path: '/employees/new'
+      fullPath: '/employees/new'
+      preLoaderRoute: typeof AppEmployeesNewRouteImport
+      parentRoute: typeof AppRouteRoute
+    }
+    '/_app/employees/$id/': {
+      id: '/_app/employees/$id/'
+      path: '/employees/$id'
+      fullPath: '/employees/$id/'
+      preLoaderRoute: typeof AppEmployeesIdIndexRouteImport
+      parentRoute: typeof AppRouteRoute
+    }
+    '/_app/employees/$id/edit': {
+      id: '/_app/employees/$id/edit'
+      path: '/employees/$id/edit'
+      fullPath: '/employees/$id/edit'
+      preLoaderRoute: typeof AppEmployeesIdEditRouteImport
+      parentRoute: typeof AppRouteRoute
+    }
   }
 }
 
+interface AppRouteRouteChildren {
+  AppAdvancesRoute: typeof AppAdvancesRoute
+  AppDashboardRoute: typeof AppDashboardRoute
+  AppEmergencyRoute: typeof AppEmergencyRoute
+  AppHistoryRoute: typeof AppHistoryRoute
+  AppHrAttendanceRoute: typeof AppHrAttendanceRoute
+  AppMarkAttendanceRoute: typeof AppMarkAttendanceRoute
+  AppPayrollRoute: typeof AppPayrollRoute
+  AppReportsRoute: typeof AppReportsRoute
+  AppSettingsRoute: typeof AppSettingsRoute
+  AppWagesRoute: typeof AppWagesRoute
+  AppEmployeesNewRoute: typeof AppEmployeesNewRoute
+  AppEmployeesIndexRoute: typeof AppEmployeesIndexRoute
+  AppEmployeesIdEditRoute: typeof AppEmployeesIdEditRoute
+  AppEmployeesIdIndexRoute: typeof AppEmployeesIdIndexRoute
+}
+
+const AppRouteRouteChildren: AppRouteRouteChildren = {
+  AppAdvancesRoute: AppAdvancesRoute,
+  AppDashboardRoute: AppDashboardRoute,
+  AppEmergencyRoute: AppEmergencyRoute,
+  AppHistoryRoute: AppHistoryRoute,
+  AppHrAttendanceRoute: AppHrAttendanceRoute,
+  AppMarkAttendanceRoute: AppMarkAttendanceRoute,
+  AppPayrollRoute: AppPayrollRoute,
+  AppReportsRoute: AppReportsRoute,
+  AppSettingsRoute: AppSettingsRoute,
+  AppWagesRoute: AppWagesRoute,
+  AppEmployeesNewRoute: AppEmployeesNewRoute,
+  AppEmployeesIndexRoute: AppEmployeesIndexRoute,
+  AppEmployeesIdEditRoute: AppEmployeesIdEditRoute,
+  AppEmployeesIdIndexRoute: AppEmployeesIdIndexRoute,
+}
+
+const AppRouteRouteWithChildren = AppRouteRoute._addFileChildren(
+  AppRouteRouteChildren,
+)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AppRouteRoute: AppRouteRouteWithChildren,
+  HrRoute: HrRoute,
+  LoginRoute: LoginRoute,
+  ManagerRoute: ManagerRoute,
+  OwnerAttendanceRoute: OwnerAttendanceRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
