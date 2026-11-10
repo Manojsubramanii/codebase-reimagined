@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { loginUser } from "@/services/authService";
+import { BrandLogo } from "@/components/BrandLogo";
 import { startSession } from "@/lib/db";
 
 export const Route = createFileRoute("/login")({
@@ -64,23 +65,22 @@ function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#F7F5F0] p-4">
-      <div className="w-full max-w-md rounded-2xl bg-white p-8 shadow-lg">
+    <div className="min-h-screen flex items-center justify-center bg-background p-4">
+      <div className="w-full max-w-md rounded-2xl bg-card p-8 border border-border shadow-card">
 
         <div className="mb-8 text-center">
-          <h1 className="text-3xl font-bold tracking-widest text-[#645B47]">
-            MAAYON
-          </h1>
-          <p className="mt-2 text-sm text-gray-500">
+          <BrandLogo variant="stacked" size="lg" />
+          <h1 className="sr-only">MAAYON</h1>
+          <p className="mt-2 text-sm text-muted-foreground">
             People & Pay Management
           </p>
         </div>
 
         <div className="mb-6">
-          <h2 className="text-2xl font-semibold text-[#645B47]">
+          <h2 className="text-2xl font-semibold text-primary">
             Welcome Back
           </h2>
-          <p className="mt-1 text-sm text-gray-500">
+          <p className="mt-1 text-sm text-muted-foreground">
             Sign in to continue to your account
           </p>
         </div>
@@ -95,7 +95,7 @@ function LoginPage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="Enter your email"
-              className="w-full rounded-lg border p-3 outline-none focus:border-[#C2A181]"
+              className="w-full rounded-lg border p-3 outline-none border-input bg-card focus:border-primary focus:ring-2 focus:ring-ring/30"
               required
             />
           </div>
@@ -111,14 +111,14 @@ function LoginPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Enter your password"
-                className="w-full rounded-lg border p-3 pr-20 outline-none focus:border-[#C2A181]"
+                className="w-full rounded-lg border p-3 pr-20 outline-none border-input bg-card focus:border-primary focus:ring-2 focus:ring-ring/30"
                 required
               />
 
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-[#645B47]"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-primary"
               >
                 {showPassword ? "Hide" : "Show"}
               </button>
@@ -126,7 +126,7 @@ function LoginPage() {
           </div>
 
           {error && (
-            <div className="rounded-lg bg-red-50 p-3 text-sm text-red-600">
+            <div className="rounded-lg bg-danger-soft p-3 text-sm text-destructive">
               {error}
             </div>
           )}
@@ -134,13 +134,13 @@ function LoginPage() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full rounded-lg bg-[#645B47] p-3 font-semibold text-white transition hover:bg-[#C2A181] disabled:opacity-60"
+            className="w-full rounded-lg bg-primary p-3 font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:opacity-60"
           >
             {loading ? "Signing in..." : "Login"}
           </button>
         </form>
 
-        <p className="mt-8 text-center text-xs text-gray-400">
+        <p className="mt-8 text-center text-xs text-muted-foreground">
           MAAYON People & Pay Management System
         </p>
       </div>

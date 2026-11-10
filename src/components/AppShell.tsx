@@ -5,6 +5,7 @@ import {
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { BrandLogo } from "@/components/BrandLogo";
 import { cn } from "@/lib/utils";
 import { currentUser, signOut, useDB } from "@/lib/db";
 
@@ -52,13 +53,8 @@ function NavList({ collapsed, onNavigate }: { collapsed?: boolean; onNavigate?: 
   );
 }
 
-function Brand({ small }: { small?: boolean }) {
-  return (
-    <div className="leading-tight">
-      <div className={cn("font-display font-bold tracking-[0.2em] text-primary", small ? "text-base" : "text-xl")}>MAAYON</div>
-      {!small && <div className="text-xs text-muted-foreground">HR Management</div>}
-    </div>
-  );
+function Brand({ small, dark }: { small?: boolean; dark?: boolean }) {
+  return <BrandLogo size={small ? "xs" : "sm"} theme={dark ? "dark" : "light"} />;
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -74,20 +70,20 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className="min-h-screen bg-background md:flex">
       <aside className={cn("hidden md:flex sticky top-0 h-screen flex-col border-r border-sidebar-border bg-sidebar p-3 transition-all", collapsed ? "w-[72px]" : "w-64")}>
         <div className="flex items-center justify-between px-2 py-3">
-          {collapsed ? <span className="font-display font-bold text-primary text-lg">M</span> : <Brand />}
-          <button onClick={() => setCollapsed(!collapsed)} aria-label="Toggle sidebar" className="rounded-md p-1.5 hover:bg-muted">
+          {collapsed ? <BrandLogo size="xs" theme="dark" className="[&>div]:hidden" /> : <Brand dark />}
+          <button onClick={() => setCollapsed(!collapsed)} aria-label="Toggle sidebar" className="rounded-md p-1.5 hover:bg-sidebar-accent">
             {collapsed ? <PanelLeftOpen className="size-5" /> : <PanelLeftClose className="size-5" />}
           </button>
         </div>
         <div className="mt-2 flex-1 overflow-y-auto"><NavList collapsed={collapsed} /></div>
-        <button onClick={logout} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm hover:bg-muted">
+        <button onClick={logout} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm hover:bg-sidebar-accent">
           <LogOut className="size-5" />{!collapsed && "Sign out"}
         </button>
       </aside>
 
-      <header className="md:hidden sticky top-0 z-30 flex items-center justify-between border-b border-border bg-card/95 backdrop-blur px-4 h-14">
-        <Brand small />
-        <span className="text-xs text-muted-foreground truncate max-w-[50%]">{user?.name}</span>
+      <header className="md:hidden sticky top-0 z-30 flex items-center justify-between border-b border-border bg-primary text-primary-foreground px-4 h-14">
+        <Brand small dark />
+        <span className="text-xs text-primary-foreground/80 truncate max-w-[50%]">{user?.name}</span>
       </header>
 
       <main className="flex-1 min-w-0 px-4 pt-4 pb-28 md:p-8 md:pb-8 max-w-6xl md:mx-auto w-full">{children}</main>
@@ -111,11 +107,11 @@ export function AppShell({ children }: { children: ReactNode }) {
       </nav>
 
       <Sheet open={open} onOpenChange={setOpen}>
-        <SheetContent side="left" className="w-[85%] max-w-xs bg-sidebar overflow-y-auto">
-          <SheetHeader><SheetTitle asChild><div><Brand /></div></SheetTitle></SheetHeader>
+        <SheetContent side="left" className="w-[85%] max-w-xs bg-sidebar text-sidebar-foreground overflow-y-auto">
+          <SheetHeader><SheetTitle asChild><div><Brand dark /></div></SheetTitle></SheetHeader>
           <div className="px-3"><NavList onNavigate={() => setOpen(false)} /></div>
           <div className="px-3 pb-6">
-            <button onClick={logout} className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-sm hover:bg-muted">
+            <button onClick={logout} className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-sm hover:bg-sidebar-accent">
               <LogOut className="size-5" />Sign out
             </button>
           </div>

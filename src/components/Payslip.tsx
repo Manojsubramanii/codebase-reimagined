@@ -1,4 +1,5 @@
 import { createPortal } from "react-dom";
+import { BrandLogo } from "@/components/BrandLogo";
 import { Printer, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { fmtDate, fmtMonth, inr, todayISO } from "@/lib/calc";
@@ -193,8 +194,8 @@ function Sheet({ s, lang }: { s: SlipData; lang: Lang }) {
     >
       {/* Header */}
       <div className="flex items-start justify-between border-b-2 border-black pb-3">
-        <div>
-          <div className="text-2xl font-bold tracking-[0.3em]">MAAYON</div>
+        <div className="brand-print">
+          <BrandLogo size="sm" theme="mono" />
           <div className="text-xs text-neutral-600">{t.tagline}</div>
         </div>
         <div className="text-right">

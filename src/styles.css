@@ -19,8 +19,13 @@
  */
 
 @theme inline {
-  --font-sans: "Manrope", system-ui, sans-serif;
-  --font-display: "El Messiri", Georgia, serif;
+  --font-sans: "Manrope", "Noto Serif Tamil", sans-serif;
+  --font-display: "Manrope", "Noto Serif Tamil", sans-serif;
+  --font-brand: "El Messiri", serif;
+  --font-brand-ta: "Arima", serif;
+  --font-tamil: "Noto Serif Tamil", serif;
+  --color-tan: var(--tan);
+  --color-cream: var(--cream);
   --color-olive: var(--olive);
   --color-sand: var(--sand);
   --color-beige: var(--beige);
@@ -75,13 +80,16 @@
 :root {
   --radius: 0.75rem;
   /* Maayon palette */
-  --maroon: oklch(0.3 0.105 31);
-  --olive: oklch(0.46 0.03 85);
-  --ivory: oklch(0.97 0.018 85);
-  --sand: oklch(0.73 0.06 65);
+  --maroon: oklch(0.283 0.1 31.5); /* #510A06 */
+  --cream: oklch(0.97 0.02 84); /* #FBF4E6 */
+  --tan: oklch(0.73 0.06 65); /* #C2A181 */
+  --metallic: linear-gradient(135deg, var(--cream), var(--tan));
+  --olive: oklch(0.45 0.03 85); /* #645B47 */
+  --ivory: var(--cream);
+  --sand: oklch(0.89 0.04 70); /* #EDDAC5 */
   --beige: oklch(0.9 0.035 72);
   --background: var(--ivory);
-  --foreground: oklch(0.2 0.02 50);
+  --foreground: oklch(0 0 0);
   --card: oklch(1 0 0);
   --card-foreground: var(--foreground);
   --popover: oklch(1 0 0);
@@ -91,7 +99,7 @@
   --secondary: var(--beige);
   --secondary-foreground: oklch(0.25 0.03 50);
   --muted: oklch(0.94 0.02 80);
-  --muted-foreground: oklch(0.47 0.025 70);
+  --muted-foreground: var(--olive);
   --accent: var(--beige);
   --accent-foreground: var(--maroon);
   --destructive: oklch(0.55 0.2 27);
@@ -101,21 +109,21 @@
   --warning: oklch(0.7 0.15 75);
   --warning-soft: oklch(0.95 0.06 85);
   --danger-soft: oklch(0.94 0.04 25);
-  --border: var(--beige);
-  --input: var(--sand);
+  --border: var(--sand);
+  --input: var(--tan);
   --ring: var(--maroon);
   --chart-1: var(--maroon);
   --chart-2: var(--olive);
   --chart-3: var(--sand);
   --chart-4: oklch(0.55 0.13 150);
   --chart-5: oklch(0.7 0.15 75);
-  --sidebar: oklch(1 0 0);
-  --sidebar-foreground: var(--foreground);
-  --sidebar-primary: var(--olive);
-  --sidebar-primary-foreground: oklch(0.98 0.01 85);
-  --sidebar-accent: var(--muted);
-  --sidebar-accent-foreground: var(--foreground);
-  --sidebar-border: var(--beige);
+  --sidebar: var(--maroon);
+  --sidebar-foreground: var(--cream);
+  --sidebar-primary: var(--cream);
+  --sidebar-primary-foreground: var(--maroon);
+  --sidebar-accent: oklch(1 0 0 / 0.1);
+  --sidebar-accent-foreground: var(--cream);
+  --sidebar-border: oklch(1 0 0 / 0.12);
   --sidebar-ring: var(--maroon);
   --shadow-card: 0 1px 2px oklch(0.3 0.05 40 / 0.06), 0 6px 20px -12px oklch(0.3 0.05 40 / 0.18);
 }
@@ -133,5 +141,15 @@
 
 @layer base {
   body { font-family: var(--font-sans); font-size: 15px; -webkit-tap-highlight-color: transparent; }
-  h1, h2, h3 { font-family: var(--font-display); }
+  h1, h2, h3, h4 { font-family: var(--font-display); font-weight: 700; }
 }
+
+@layer base {
+  :lang(ta) { font-family: "Noto Serif Tamil", "Manrope", serif; line-height: 1.65; letter-spacing: 0; text-transform: none; overflow-wrap: anywhere; }
+  thead { background-color: var(--color-primary); color: var(--color-primary-foreground); }
+  thead th { color: var(--color-primary-foreground); }
+  tbody tr:nth-child(even) { background-color: color-mix(in oklab, var(--sand) 45%, transparent); }
+}
+@utility brand-divider { height: 1px; width: 100%; max-width: 10rem; background: var(--metallic); }
+@utility brand-mono { filter: grayscale(1) brightness(0); }
+@media print { .brand-print img { filter: grayscale(1) brightness(0); } }
