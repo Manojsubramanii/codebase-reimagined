@@ -1,0 +1,260 @@
+import { useEffect, useState } from "react";
+import { onAuthStateChanged } from "firebase/auth";
+import {
+  collection,
+  doc,
+  getDoc,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  updateDoc,
+  where,
+  writeBatch,
+} from "firebase/firestore";
+// @ts-ignore -- the JavaScript Firebase module has no declaration file.
+import { auth, db } from "../lib/firebase";
+import { emergencyStatus, nextMonth, round2, todayISO } from "@/lib/calc";
+import type { EmergencyRepayment } from "@/lib/types";
+import type { AdvanceRecord } from "@/services/advanceService";
+import type { EmergencyRecord } from "@/services/emergencyService";
+
+export type AdvanceLine = { id: string; date: string; amount: number; note: string };
+export type EmergencyLine = {
+  advanceId: string;
+  givenOn: string; // YYYY-MM-DD
+  total: number; // full emergency amount
+  amount: number; // deducted this month (0 when paused)
+  balanceAfter: number;
+  paused: boolean;
+};
+export type LeaveLine = { date: string; kind: "full" | "half" };
+
+export type PayrollRecord = {
+  id: string; // `${month}_${employeeId}`
+  employeeId: string;
+  employeeName: string;
+  role: string;
+  month: string;
+  baseSalary: number;
+  eligibleDays: number;
+  eligibleBase: number;
+  pf: number;
+  fullLeave: number;
+  halfLeave: number;
+  leaveDeduction: number;
+  previousDeduction: number;
+  emergencyDeduction: number;
+  netSalary: number;
+  carryIn: number; // shortfall brought from the previous month
+  shortfall: number; // shortfall carried to the next month
+  advanceLines: AdvanceLine[];
+  emergencyLines: EmergencyLine[];
+  leaveLines: LeaveLine[];
+  status: "published" | "paid";
+  paidOn: string | null;
+  savedOn: string;
+};
+
+export function payrollError(err: unknown) {
+  const code =
+    typeof err === "object" && err !== null && "code" in err ? String(err.code) : "";
+  if (code.includes("permission-denied")) {
+    return "Firestore blocked this. Only the owner can run payroll. Check your Firestore rules.";
+  }
+  return err instanceof Error ? err.message : "Something went wrong.";
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function fromDoc(id: string, v: Record<string, any>): PayrollRecord {
+  const arr = (x: unknown) => (Array.isArray(x) ? x : []);
+  return {
+    id,
+    employeeId: String(v["employeeId"] ?? ""),
+    employeeName: String(v["employeeName"] ?? ""),
+    role: String(v["role"] ?? ""),
+    month: String(v["month"] ?? ""),
+    baseSalary: Number(v["baseSalary"] ?? 0),
+    eligibleDays: Number(v["eligibleDays"] ?? 0),
+    eligibleBase: Number(v["eligibleBase"] ?? 0),
+    pf: Number(v["pf"] ?? 0),
+    fullLeave: Number(v["fullLeave"] ?? 0),
+    halfLeave: Number(v["halfLeave"] ?? 0),
+    leaveDeduction: Number(v["leaveDeduction"] ?? 0),
+    previousDeduction: Number(v["previousDeduction"] ?? 0),
+    emergencyDeduction: Number(v["emergencyDeduction"] ?? 0),
+    netSalary: Number(v["netSalary"] ?? 0),
+    // Older saved records have neither field, so they read as 0
+    carryIn: Number(v["carryIn"] ?? 0),
+    shortfall: Number(v["shortfall"] ?? 0),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    advanceLines: arr(v["advanceLines"]).map((l: any) => ({
+      id: String(l.id ?? ""),
+      date: String(l.date ?? ""),
+      amount: Number(l.amount ?? 0),
+      note: String(l.note ?? ""),
+    })),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    emergencyLines: arr(v["emergencyLines"]).map((l: any) => ({
+      advanceId: String(l.advanceId ?? ""),
+      givenOn: String(l.givenOn ?? ""),
+      total: Number(l.total ?? 0),
+      amount: Number(l.amount ?? 0),
+      balanceAfter: Number(l.balanceAfter ?? 0),
+      paused: l.paused === true,
+    })),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    leaveLines: arr(v["leaveLines"]).map((l: any) => ({
+      date: String(l.date ?? ""),
+      kind: l.kind === "half" ? ("half" as const) : ("full" as const),
+    })),
+    status: v["status"] === "paid" ? "paid" : "published",
+    paidOn: v["paidOn"] ? String(v["paidOn"]) : null,
+    savedOn: String(v["savedOn"] ?? ""),
+  };
+}
+
+/** Live payroll records saved for one month. */
+export function usePayroll(month: string) {
+  const [records, setRecords] = useState<PayrollRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    setLoading(true);
+    let unsubSnap: (() => void) | undefined;
+
+    // Wait for Firebase to restore the signed-in user before reading
+    const unsubAuth = onAuthStateChanged(auth, (user: unknown) => {
+      unsubSnap?.();
+      unsubSnap = undefined;
+
+      if (!user) {
+        setRecords([]);
+        setError("You are signed out. Please log in again.");
+        setLoading(false);
+        return;
+      }
+
+      unsubSnap = onSnapshot(
+        query(collection(db, "payroll"), where("month", "==", month)),
+        (snap) => {
+          setRecords(snap.docs.map((d) => fromDoc(d.id, d.data())));
+          setError("");
+          setLoading(false);
+        },
+        (err) => {
+          console.error("payroll listener error:", err);
+          setError(payrollError(err));
+          setLoading(false);
+        },
+      );
+    });
+
+    return () => {
+      unsubAuth();
+      unsubSnap?.();
+    };
+  }, [month]);
+
+  return { records, loading, error };
+}
+
+/** Advances still waiting to be taken from salary, dated on or before the end of the month. */
+export function advanceLinesFor(
+  advances: AdvanceRecord[],
+  employeeId: string,
+  monthEnd: string,
+): AdvanceLine[] {
+  return advances
+    .filter((a) => a.employeeId === employeeId && !a.deducted && a.date <= monthEnd)
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .map((a) => ({ id: a.id, date: a.date, amount: a.amount, note: a.note }));
+}
+
+/** Emergency installments for this month. Paused months show as a line with amount 0. */
+export function emergencyLinesFor(
+  advances: EmergencyRecord[],
+  repayments: EmergencyRepayment[],
+  employeeId: string,
+  month: string,
+): EmergencyLine[] {
+  const lines: EmergencyLine[] = [];
+  for (const a of advances) {
+    if (a.employeeId !== employeeId || month < a.startMonth) continue;
+    const { outstanding } = emergencyStatus(a, repayments);
+    if (outstanding <= 0) continue;
+
+    const base = { advanceId: a.id, givenOn: a.createdAt.slice(0, 10), total: a.amount };
+
+    if (a.pausedMonths.includes(month)) {
+      lines.push({ ...base, amount: 0, balanceAfter: round2(outstanding), paused: true });
+      continue;
+    }
+    // Already repaid in cash for this month: don't deduct it again
+    if (repayments.some((r) => r.advanceId === a.id && r.month === month)) continue;
+
+    const amount = round2(Math.min(a.monthlyRepayment, outstanding));
+    lines.push({ ...base, amount, balanceAfter: round2(outstanding - amount), paused: false });
+  }
+  return lines;
+}
+
+/** Save payroll, mark the advances as deducted, and record the emergency installments, all together. */
+export async function savePayroll(p: Omit<PayrollRecord, "status" | "paidOn" | "savedOn">) {
+  const batch = writeBatch(db);
+
+  batch.set(doc(db, "payroll", p.id), {
+    ...p,
+    status: "published",
+    paidOn: null,
+    savedOn: new Date().toISOString(),
+  });
+
+  p.advanceLines.forEach((l) =>
+    batch.update(doc(db, "advances", l.id), { deducted: true, deductedInPayrollId: p.id }),
+  );
+
+  p.emergencyLines
+    .filter((l) => l.amount > 0)
+    .forEach((l) =>
+      batch.set(doc(db, "emergencyRepayments", `${l.advanceId}_${p.month}`), {
+        advanceId: l.advanceId,
+        employeeId: p.employeeId,
+        month: p.month,
+        amount: l.amount,
+        payrollId: p.id,
+        createdAt: serverTimestamp(),
+      }),
+    );
+
+  await batch.commit();
+}
+
+export async function markPaid(id: string) {
+  await updateDoc(doc(db, "payroll", id), { status: "paid", paidOn: todayISO() });
+}
+
+/** Remove a payroll record and put its advances and emergency installments back. */
+export async function undoPayroll(p: PayrollRecord) {
+  // If next month already picked up this shortfall, removing this month would leave it wrong
+  if (p.shortfall > 0) {
+    const next = await getDoc(doc(db, "payroll", `${nextMonth(p.month)}_${p.employeeId}`));
+    if (next.exists()) {
+      throw new Error(
+        "Remove next month's payroll for this employee first, because it carries this month's shortfall.",
+      );
+    }
+  }
+
+  const batch = writeBatch(db);
+  batch.delete(doc(db, "payroll", p.id));
+
+  p.advanceLines.forEach((l) =>
+    batch.update(doc(db, "advances", l.id), { deducted: false, deductedInPayrollId: null }),
+  );
+  p.emergencyLines
+    .filter((l) => l.amount > 0)
+    .forEach((l) => batch.delete(doc(db, "emergencyRepayments", `${l.advanceId}_${p.month}`)));
+
+  await batch.commit();
+}
