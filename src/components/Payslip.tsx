@@ -1,5 +1,7 @@
 import { createPortal } from "react-dom";
-import { BrandLogo } from "@/components/BrandLogo";
+import logo from "@/assets/Group-3.png";
+import "@fontsource/manrope/600.css";
+import "@fontsource/el-messiri/700.css";
 import { Printer, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { fmtDate, fmtMonth, inr, todayISO } from "@/lib/calc";
@@ -195,8 +197,28 @@ function Sheet({ s, lang }: { s: SlipData; lang: Lang }) {
       {/* Header */}
       <div className="flex items-start justify-between border-b-2 border-black pb-3">
         <div className="brand-print">
-          <BrandLogo size="sm" theme="mono" tamil={lang === "ta"} />
-          <div className="text-xs text-neutral-600">{t.tagline}</div>
+          <div className="flex items-center gap-3">
+            <img
+              src={logo}
+              alt=""
+              className="h-12 w-auto shrink-0 object-contain grayscale"
+            />
+            <div className="leading-tight">
+              <div
+                className="text-xl font-bold"
+                style={{ fontFamily: "'El Messiri', serif" }}
+              >
+                Maayon Groups
+              </div>
+              <div
+                className="text-xs font-semibold"
+                style={{ fontFamily: "'Manrope', sans-serif" }}
+              >
+                Krishna Traders
+              </div>
+            </div>
+          </div>
+          <div className="mt-1 text-xs text-neutral-600">{t.tagline}</div>
         </div>
         <div className="text-right">
           <div className="text-lg font-bold uppercase tracking-wide">{t.payslip}</div>

@@ -5,11 +5,11 @@ import {
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { BrandLogo } from "@/components/BrandLogo";
+import logo from "@/assets/Group-3.png";
 import { cn } from "@/lib/utils";
 import { currentUser, signOut, useDB } from "@/lib/db";
 
-type Item = { label: string; icon: typeof Users; to?: "/dashboard" | "/employees" | "/hr-attendance" | "/mark-attendance" | "/wages" | "/advances" | "/emergency" | "/payroll" | "/history" | "/reports" | "/settings" };
+type Item = { label: string; icon: typeof Users; to?: "/dashboard" | "/employees" | "/mark-attendance" | "/wages" | "/advances" | "/emergency" | "/payroll" | "/history" | "/reports" | "/settings" };
 const NAV: Item[] = [
   { label: "Dashboard", icon: LayoutDashboard, to: "/dashboard" },
   { label: "Employees", icon: Users, to: "/employees" },
@@ -53,8 +53,22 @@ function NavList({ collapsed, onNavigate }: { collapsed?: boolean; onNavigate?: 
   );
 }
 
-function Brand({ small, dark }: { small?: boolean; dark?: boolean }) {
-  return <BrandLogo size={small ? "xs" : "sm"} theme={dark ? "dark" : "light"} />;
+function Brand({ small }: { small?: boolean }) {
+  return (
+    <div className="flex min-w-0 items-center gap-2.5">
+      <img
+        src={logo}
+        alt=""
+        className={cn("w-auto shrink-0 object-contain", small ? "h-8" : "h-10")}
+      />
+      <div className="min-w-0 leading-tight">
+        <div className={cn("truncate font-bold", small ? "text-sm" : "text-base")}>
+          Maayon Groups
+        </div>
+        <div className="truncate text-[11px] opacity-70">Krishna Traders</div>
+      </div>
+    </div>
+  );
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -70,7 +84,11 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className="min-h-screen bg-background md:flex">
       <aside className={cn("hidden md:flex sticky top-0 h-screen flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground p-3 transition-all", collapsed ? "w-[72px]" : "w-64")}>
         <div className="flex items-center justify-between px-2 py-3">
-          {collapsed ? <BrandLogo size="xs" className="[&>div]:hidden" /> : <Brand />}
+          {collapsed ? (
+            <img src={logo} alt="MAAYON" className="h-8 w-8 object-contain object-left" />
+          ) : (
+            <Brand />
+          )}
           <button onClick={() => setCollapsed(!collapsed)} aria-label="Toggle sidebar" className="rounded-md p-1.5 hover:bg-sidebar-accent">
             {collapsed ? <PanelLeftOpen className="size-5" /> : <PanelLeftClose className="size-5" />}
           </button>

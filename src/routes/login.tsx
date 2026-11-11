@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { loginUser } from "@/services/authService";
-import { BrandLogo } from "@/components/BrandLogo";
+import logo from "@/assets/Group-3.png";
 import { startSession } from "@/lib/db";
 
 export const Route = createFileRoute("/login")({
@@ -69,8 +69,17 @@ function LoginPage() {
       <div className="w-full max-w-md rounded-2xl bg-card p-8 border border-border shadow-card">
 
         <div className="mb-8 text-center">
-          <BrandLogo variant="stacked" size="lg" />
-          <h1 className="sr-only">MAAYON</h1>
+          <img
+            src={logo}
+            alt=""
+            className="mx-auto h-20 w-auto"
+          />
+          <h1 className="mt-3 text-2xl font-bold text-primary">
+            Maayon Groups
+          </h1>
+          <p className="text-sm font-medium text-foreground">
+            Krishna Traders
+          </p>
           <p className="mt-2 text-sm text-muted-foreground">
             People & Pay Management
           </p>

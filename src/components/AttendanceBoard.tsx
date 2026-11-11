@@ -27,12 +27,11 @@ import {
 // @ts-ignore -- the JavaScript Firebase module has no declaration file.
 import { auth, db } from "@/lib/firebase";
 
-type Status = AttStatus;
-type Employee = { id: string; name: string; role: string };
+/* ------------------------------------------------------------------ */
+/* Text (Tamil by default, English available)                        */
+/* ------------------------------------------------------------------ */
 
-/* ------------------------------------------------------------------ */
-/* Language (Tamil by default, English available)                       */
-/* ------------------------------------------------------------------ */
+/* Language (Tamil by default, English available) */
 
 type Lang = "ta" | "en";
 const LANG_KEY = "lang";
@@ -66,11 +65,17 @@ const en = {
   earlierWarning:
     "You are marking attendance for an earlier date. Changes are saved against that date.",
   discardConfirm: "You have unsaved changes for this date. Discard them and change the date?",
+  hiddenNote: (n: number) =>
+    `${n} employee${n === 1 ? "" : "s"} who had left or not yet joined on this date ${
+      n === 1 ? "is" : "are"
+    } not shown.`,
+  lastDay: "Last working day",
 
   searchPlaceholder: "Search by name or role",
   loadingEmployees: "Loading employees...",
   noEmployeesTitle: "No employees yet",
   noEmployeesHint: 'Add employees to the "employees" collection in Firebase.',
+  noneOnDate: "No employees were working on this date.",
   addSamples: "Add 3 sample employees (testing)",
   noMatch: (q: string) => `No employee matches "${q}".`,
 
@@ -119,11 +124,15 @@ const ta: Dict = {
     "நீங்கள் முந்தைய தேதிக்கு வருகை பதிவு செய்கிறீர்கள். மாற்றங்கள் அந்தத் தேதிக்கே சேமிக்கப்படும்.",
   discardConfirm:
     "இந்தத் தேதிக்கான சேமிக்கப்படாத மாற்றங்கள் உள்ளன. அவற்றை நீக்கிவிட்டுத் தேதியை மாற்றவா?",
+  hiddenNote: (n: number) =>
+    `இந்தத் தேதியில் பணியில் இல்லாத (விலகிய அல்லது இன்னும் சேராத) ${n} ஊழியர்கள் காட்டப்படவில்லை.`,
+  lastDay: "கடைசி வேலை நாள்",
 
   searchPlaceholder: "பெயர் அல்லது பணியின் மூலம் தேடுக",
   loadingEmployees: "ஊழியர்கள் ஏற்றப்படுகிறார்கள்...",
   noEmployeesTitle: "இன்னும் ஊழியர்கள் இல்லை",
   noEmployeesHint: 'Firebase-இல் உள்ள "employees" தொகுப்பில் ஊழியர்களைச் சேர்க்கவும்.',
+  noneOnDate: "இந்தத் தேதியில் பணியில் இருந்த ஊழியர்கள் யாரும் இல்லை.",
   addSamples: "3 மாதிரி ஊழியர்களைச் சேர்க்கவும் (சோதனைக்கு)",
   noMatch: (q: string) => `"${q}" என்பதற்குப் பொருந்தும் ஊழியர் இல்லை.`,
 
@@ -154,8 +163,18 @@ const ta: Dict = {
 const TEXT: Record<Lang, Dict> = { ta, en };
 
 /* ------------------------------------------------------------------ */
-/* Helpers                                                              */
+/* Helpers                                                           */
 /* ------------------------------------------------------------------ */
+
+type Status = AttStatus;
+
+type Employee = {
+  id: string;
+  name: string;
+  role: string;
+  joiningDate: string; // YYYY-MM-DD, "" when unknown
+  leavingDate: string; // YYYY-MM-DD, "" while still working
+};
 
 const OPTIONS: { value: Status; labelKey: "full" | "half" | "leave"; active: string }[] = [
   { value: "full", labelKey: "full", active: "border-[#510A06] bg-[#510A06] text-white" },
@@ -188,6 +207,32 @@ function formatDate(iso: string, lang: Lang) {
   });
 }
 
+// Joining / leaving dates may be saved as "YYYY-MM-DD" text or as a Firestore
+// Timestamp. Always turn them into "YYYY-MM-DD" ("" when missing).
+function toISODate(v: unknown): string {
+  if (!v) return "";
+  if (typeof v === "string") return v.slice(0, 10);
+  let d: Date | null = null;
+  if (v instanceof Date) d = v;
+  else if (
+    typeof v === "object" &&
+    "toDate" in v &&
+    typeof (v as { toDate: unknown }).toDate === "function"
+  ) {
+    d = (v as { toDate: () => Date }).toDate();
+  }
+  if (!d || Number.isNaN(d.getTime())) return "";
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${m}-${day}`;
+}
+
+// Was this person working on the given day? The joining day and the last
+// working day (the leaving date) both count as working days.
+function employedOn(e: Employee, date: string) {
+  return (!e.joiningDate || e.joiningDate <= date) && (!e.leavingDate || e.leavingDate >= date);
+}
+
 // First visible letter of a name. Tamil letters can be several characters long,
 // so charAt(0) would cut them in half.
 type SegmenterCtor = new (
@@ -211,7 +256,7 @@ function initialOf(name: string) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Result modal ("Submitted successfully")                               */
+/* Result pop-up                                                     */
 /* ------------------------------------------------------------------ */
 
 function ResultModal({
@@ -286,13 +331,118 @@ function ResultModal({
 }
 
 /* ------------------------------------------------------------------ */
-/* Page                                                                 */
+/* Language toggle                                                   */
+/* ------------------------------------------------------------------ */
+
+function LangToggle({
+  lang,
+  label,
+  onChange,
+}: {
+  lang: Lang;
+  label: string;
+  onChange: (l: Lang) => void;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className="inline-flex shrink-0 overflow-hidden rounded-lg border border-[#E3D5BE] bg-white text-xs font-semibold"
+    >
+      {(["ta", "en"] as Lang[]).map((l) => (
+        <button
+          key={l}
+          type="button"
+          aria-pressed={lang === l}
+          onClick={() => onChange(l)}
+          className={`px-3 py-2 ${
+            lang === l ? "bg-[#510A06] text-white" : "text-[#645B47] hover:bg-[#F5EBDA]"
+          }`}
+        >
+          {l === "ta" ? "தமிழ்" : "EN"}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* One employee row                                                  */
+/* ------------------------------------------------------------------ */
+
+function EmployeeRow({
+  emp,
+  t,
+  selected,
+  isDraft,
+  isSaved,
+  isLastDay,
+  onMark,
+}: {
+  emp: Employee;
+  t: Dict;
+  selected: Status | undefined;
+  isDraft: boolean;
+  isSaved: boolean;
+  isLastDay: boolean;
+  onMark: (status: Status) => void;
+}) {
+  return (
+    <li className="flex flex-col gap-3 rounded-xl border border-[#E8DCC8] bg-[#FFFBF5] p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex min-w-0 items-center gap-3">
+        <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-[#510A06]/10 font-semibold text-[#510A06]">
+          {initialOf(emp.name)}
+        </div>
+        <div className="min-w-0">
+          <p className="truncate font-semibold">{emp.name}</p>
+          <p className="truncate text-xs text-[#8A7A63]">{emp.role || "—"}</p>
+          {isLastDay && (
+            <p className="mt-0.5 text-xs font-medium text-amber-700">{t.lastDay}</p>
+          )}
+          {isDraft && (
+            <p className="mt-0.5 text-xs font-medium text-amber-700">{t.rowUnsaved}</p>
+          )}
+          {isSaved && (
+            <p className="mt-0.5 flex items-center gap-1 text-xs font-medium text-green-700">
+              <CheckCircle2 className="size-3" />
+              {t.rowSaved}
+            </p>
+          )}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-3 gap-2 sm:w-72">
+        {OPTIONS.map((opt) => (
+          <button
+            key={opt.value}
+            type="button"
+            onClick={() => onMark(opt.value)}
+            className={`h-10 rounded-lg border text-sm font-semibold transition ${
+              selected === opt.value
+                ? opt.active
+                : "border-[#E3D5BE] bg-white text-[#645B47] hover:bg-[#F5EBDA]"
+            }`}
+          >
+            {t[opt.labelKey]}
+          </button>
+        ))}
+      </div>
+    </li>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Page                                                              */
 /* ------------------------------------------------------------------ */
 
 /**
  * The attendance screen shared by HR and the owner.
  *   isOwner = false  ->  today only (the HR page)
  *   isOwner = true   ->  any date up to today (the owner page)
+ *
+ * Only employees who were working on the selected date are listed, so someone
+ * who has left no longer appears for today, but can still be marked for any
+ * earlier date up to their last working day.
  *
  * embedded = true is for pages shown inside the app layout (which already has the
  * nav bar): no page header, no logout button, no full-screen background, and the
@@ -327,6 +477,7 @@ export function AttendanceBoard({
 
   const dateLabel = useMemo(() => formatDate(day, lang), [day, lang]);
 
+  // Every employee record, including people who have left
   const [employees, setEmployees] = useState<Employee[]>([]);
   // Unsaved marks for the date on screen, by employee id
   const [draft, setDraft] = useState<Record<string, Status>>({});
@@ -334,8 +485,6 @@ export function AttendanceBoard({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<ErrState>(null);
-  // How many employees were saved by the last successful submit (null = none yet)
-  const [savedCount, setSavedCount] = useState<number | null>(null);
   // The pop-up shown after submitting
   const [result, setResult] = useState<
     { type: "success"; count: number; date: string } | { type: "error" } | null
@@ -343,13 +492,17 @@ export function AttendanceBoard({
   const closeResult = useCallback(() => setResult(null), []);
 
   // Live attendance for the date on screen, from the shared attendance service
-  const { records, loading: attLoading, error: attError } = useAttendance(day, day);
+  const { records, error: attError } = useAttendance(day, day);
 
   // Only this date's records (the list can briefly hold the previous date's while switching)
   const recordByEmp = useMemo(
     () => new Map(records.filter((r) => r.date === day).map((r) => [r.employeeId, r])),
     [records, day],
   );
+
+  // The people who were working on the date on screen
+  const roster = useMemo(() => employees.filter((e) => employedOn(e, day)), [employees, day]);
+  const hiddenCount = employees.length - roster.length;
 
   const statusOf = (empId: string): Status | undefined =>
     draft[empId] ?? recordByEmp.get(empId)?.status;
@@ -360,12 +513,18 @@ export function AttendanceBoard({
     try {
       const empSnap = await getDocs(collection(db, "employees"));
       const list: Employee[] = empSnap.docs
-        .map((d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }))
-        .filter((e) => (e as Record<string, unknown>)["active"] !== false)
-        .map((e) => ({
-          id: e.id,
-          name: String((e as Record<string, unknown>)["name"] ?? "Unnamed"),
-          role: String((e as Record<string, unknown>)["role"] ?? ""),
+        .map((d) => ({ id: d.id, data: d.data() as Record<string, unknown> }))
+        .filter(({ data }) => {
+          // Skip records switched off without a leaving date. People who have a
+          // leaving date are kept so earlier days can still be marked.
+          return data["active"] !== false || Boolean(toISODate(data["leavingDate"]));
+        })
+        .map(({ id, data }) => ({
+          id,
+          name: String(data["name"] ?? "Unnamed"),
+          role: String(data["role"] ?? ""),
+          joiningDate: toISODate(data["joiningDate"]),
+          leavingDate: toISODate(data["leavingDate"]),
         }))
         .sort((a, b) => a.name.localeCompare(b.name));
       setEmployees(list);
@@ -392,27 +551,25 @@ export function AttendanceBoard({
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return employees;
-    return employees.filter(
+    if (!q) return roster;
+    return roster.filter(
       (e) => e.name.toLowerCase().includes(q) || e.role.toLowerCase().includes(q),
     );
-  }, [employees, search]);
+  }, [roster, search]);
 
   const counts = useMemo(() => {
     const c = { full: 0, half: 0, leave: 0 };
-    employees.forEach((e) => {
+    roster.forEach((e) => {
       const s = draft[e.id] ?? recordByEmp.get(e.id)?.status;
       if (s) c[s]++;
     });
-    return { ...c, unmarked: employees.length - c.full - c.half - c.leave };
-  }, [employees, draft, recordByEmp]);
+    return { ...c, unmarked: roster.length - c.full - c.half - c.leave };
+  }, [roster, draft, recordByEmp]);
 
-  const markedCount = employees.length - counts.unmarked;
   const draftCount = Object.keys(draft).length;
 
   const mark = (id: string, status: Status) => {
     if (!canMarkDate(day, isOwner)) return;
-    setSavedCount(null);
     const saved = recordByEmp.get(id)?.status;
     setDraft((prev) => {
       const next = { ...prev };
@@ -431,7 +588,6 @@ export function AttendanceBoard({
       return;
     }
     setDraft({});
-    setSavedCount(null);
     setViewDate(target);
   };
 
@@ -449,12 +605,10 @@ export function AttendanceBoard({
 
     setSaving(true);
     setError(null);
-    setSavedCount(null);
     setResult(null);
     try {
       await saveAttendance(entries, { isOwner });
       setDraft({});
-      setSavedCount(entries.length);
       // Only reached when the save really succeeded
       setResult({ type: "success", count: entries.length, date: day });
     } catch (err) {
@@ -508,27 +662,7 @@ export function AttendanceBoard({
     lineHeight: isTa ? 1.65 : undefined,
   } as const;
 
-  const langToggle = (
-    <div
-      role="group"
-      aria-label={t.language}
-      className="inline-flex shrink-0 overflow-hidden rounded-lg border border-[#E3D5BE] bg-white text-xs font-semibold"
-    >
-      {(["ta", "en"] as Lang[]).map((l) => (
-        <button
-          key={l}
-          type="button"
-          aria-pressed={lang === l}
-          onClick={() => changeLang(l)}
-          className={`px-3 py-2 ${
-            lang === l ? "bg-[#510A06] text-white" : "text-[#645B47] hover:bg-[#F5EBDA]"
-          }`}
-        >
-          {l === "ta" ? "தமிழ்" : "EN"}
-        </button>
-      ))}
-    </div>
-  );
+  const langToggle = <LangToggle lang={lang} label={t.language} onChange={changeLang} />;
 
   const submitBar = (
     <div
@@ -538,26 +672,11 @@ export function AttendanceBoard({
           : "fixed inset-x-0 bottom-0 border-t border-[#E3D5BE] bg-[#FFFBF5]/95 p-3 backdrop-blur"
       }
     >
-      <div
-        className={`flex items-center justify-between gap-3 ${embedded ? "" : "mx-auto max-w-3xl"}`}
-      >
-        <div className="min-w-0 text-sm">
-          {savedCount !== null ? (
-            <span className="flex items-center gap-2 font-medium text-green-700">
-              <CheckCircle2 className="size-4 shrink-0" />
-              <span className="truncate">{t.submittedCount(savedCount)}</span>
-            </span>
-          ) : (
-            <span className="text-[#8A7A63]">
-              {attLoading ? t.loadingAttendance : t.markedOf(markedCount, employees.length)}
-              {draftCount > 0 && ` · ${t.unsaved(draftCount)}`}
-            </span>
-          )}
-        </div>
+      <div className={embedded ? "" : "mx-auto max-w-3xl"}>
         <button
           onClick={submit}
           disabled={saving || draftCount === 0}
-          className="shrink-0 rounded-lg bg-[#510A06] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#6B1109] disabled:opacity-50"
+          className="w-full rounded-lg bg-[#510A06] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#6B1109] disabled:opacity-50"
         >
           {saving ? t.submitting : t.submit}
         </button>
@@ -668,6 +787,9 @@ export function AttendanceBoard({
                 {t.earlierWarning}
               </p>
             )}
+            {!loading && hiddenCount > 0 && (
+              <p className="mt-3 text-xs text-[#8A7A63]">{t.hiddenNote(hiddenCount)}</p>
+            )}
           </div>
         )}
 
@@ -720,59 +842,30 @@ export function AttendanceBoard({
             </li>
           )}
 
-          {!loading && employees.length > 0 && filtered.length === 0 && (
+          {!loading && !shownError && employees.length > 0 && roster.length === 0 && (
+            <li className="rounded-xl border border-dashed border-[#E3D5BE] p-8 text-center text-sm text-[#8A7A63]">
+              {t.noneOnDate}
+            </li>
+          )}
+
+          {!loading && roster.length > 0 && filtered.length === 0 && (
             <li className="rounded-xl border border-dashed border-[#E3D5BE] p-8 text-center text-sm text-[#8A7A63]">
               {t.noMatch(search)}
             </li>
           )}
 
-          {filtered.map((emp) => {
-            const selected = statusOf(emp.id);
-            const isDraft = draft[emp.id] !== undefined;
-            const isSaved = !isDraft && recordByEmp.has(emp.id);
-            return (
-              <li
-                key={emp.id}
-                className="flex flex-col gap-3 rounded-xl border border-[#E8DCC8] bg-[#FFFBF5] p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between"
-              >
-                <div className="flex min-w-0 items-center gap-3">
-                  <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-[#510A06]/10 font-semibold text-[#510A06]">
-                    {initialOf(emp.name)}
-                  </div>
-                  <div className="min-w-0">
-                    <p className="truncate font-semibold">{emp.name}</p>
-                    <p className="truncate text-xs text-[#8A7A63]">{emp.role || "—"}</p>
-                    {isDraft && (
-                      <p className="mt-0.5 text-xs font-medium text-amber-700">{t.rowUnsaved}</p>
-                    )}
-                    {isSaved && (
-                      <p className="mt-0.5 flex items-center gap-1 text-xs font-medium text-green-700">
-                        <CheckCircle2 className="size-3" />
-                        {t.rowSaved}
-                      </p>
-                    )}
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-3 gap-2 sm:w-72">
-                  {OPTIONS.map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => mark(emp.id, opt.value)}
-                      className={`h-10 rounded-lg border text-sm font-semibold transition ${
-                        selected === opt.value
-                          ? opt.active
-                          : "border-[#E3D5BE] bg-white text-[#645B47] hover:bg-[#F5EBDA]"
-                      }`}
-                    >
-                      {t[opt.labelKey]}
-                    </button>
-                  ))}
-                </div>
-              </li>
-            );
-          })}
+          {filtered.map((emp) => (
+            <EmployeeRow
+              key={emp.id}
+              emp={emp}
+              t={t}
+              selected={statusOf(emp.id)}
+              isDraft={draft[emp.id] !== undefined}
+              isSaved={draft[emp.id] === undefined && recordByEmp.has(emp.id)}
+              isLastDay={emp.leavingDate !== "" && emp.leavingDate === day}
+              onMark={(status) => mark(emp.id, status)}
+            />
+          ))}
         </ul>
 
         {embedded && submitBar}
