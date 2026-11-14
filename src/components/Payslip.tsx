@@ -135,7 +135,7 @@ const T: Record<Lang, Dict> = {
     amount: "தொகை",
     baseMonthly: "அடிப்படை மாத சம்பளம்",
     partMonth: (d, n) => `${n} நாட்களில் ${d} நாட்களுக்கான சம்பளம்`,
-    pf: "வருங்கால வைப்பு நிதி (பிஎஃப்)",
+    pf: "பிடித்தம்(PF)",
     leave: (f, h) => `விடுப்பு (${f} முழு நாள், ${h} அரை நாள்)`,
     full: "முழு",
     half: "அரை",
@@ -164,7 +164,7 @@ const T: Record<Lang, Dict> = {
   },
 };
 
-function Sheet({ s, lang }: { s: SlipData; lang: Lang }) {
+export function Sheet({ s, lang }: { s: SlipData; lang: Lang }) {
   const t = T[lang];
   const first = `${s.month}-01`;
   const last = `${s.month}-${String(s.monthDays).padStart(2, "0")}`;

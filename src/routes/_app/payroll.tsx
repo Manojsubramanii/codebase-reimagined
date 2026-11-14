@@ -14,6 +14,8 @@ import { useEmployees, type EmployeeRecord } from "@/services/employeeService";
 import { useAttendance } from "@/services/attendanceService";
 import { useAdvances } from "@/services/advanceService";
 import { useEmergencies } from "@/services/emergencyService";
+import { getDriveToken } from "@/services/driveService";
+import { backupAllPayslips } from "@/services/payslipBackup";
 import {
   advanceLinesFor,
   emergencyLinesFor,
@@ -206,16 +208,85 @@ function PayrollPage() {
   const save = (rec: EmployeeRecord) =>
     run(rec.employee.id, () => savePayroll(toRecord(rec)), "Payroll saved.");
 
-  const saveAll = () =>
-    run(
-      "all",
-      async () => {
-        for (const rec of emps) {
-          if (!savedMap.has(rec.employee.id)) await savePayroll(toRecord(rec));
-        }
-      },
-      "Payroll saved for everyone.",
-    );
+  /* ---------------- Google Drive backup ---------------- */
+
+  // Payslips for everyone this month, as they will look once saved.
+  // (A payslip that is not saved yet is shown as "saved · payment pending" in the PDF.)
+  const backupList = () =>
+    emps.map((rec) => {
+      const v = slipFor(rec);
+      return {
+        id: `${month}_${rec.employee.id}`,
+        slip: { ...v, status: v.status === "draft" ? ("published" as const) : v.status },
+      };
+    });
+
+  async function runBackup(list: ReturnType<typeof backupList>) {
+    setBusy("drive");
+    try {
+      const r = await backupAllPayslips({ items: list, month, lang });
+      if (r.failed.length === 0) {
+        toast.success(`${r.saved.length} payslips saved to Google Drive.`);
+      } else {
+        toast.error(
+          `${r.saved.length} saved to Google Drive, ${r.failed.length} failed. Tap "Backup to Google Drive" to try again.`,
+        );
+      }
+    } catch (err) {
+      console.error("drive backup error:", err);
+      toast.error("Could not save to Google Drive. Please try again.");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  // Manual button: backs up (or re-uploads, replacing the old PDFs) every payslip of the month.
+  // Use it again after "Pay all" so the PDFs show "Paid".
+  const backupNow = async () => {
+    try {
+      await getDriveToken(); // must come first: opens the Google permission popup from the tap
+    } catch (err) {
+      console.error(err);
+      toast.error("Google Drive permission was not given.");
+      return;
+    }
+    await runBackup(backupList());
+  };
+
+  const saveAll = async () => {
+    setBusy("all");
+
+    // Ask for Google Drive permission FIRST, while the tap is still fresh (browsers block popups otherwise)
+    let driveReady = true;
+    try {
+      await getDriveToken();
+    } catch (err) {
+      console.error(err);
+      driveReady = false;
+    }
+
+    // Build the PDFs' data before saving, from the same numbers that are being saved
+    const list = backupList();
+
+    try {
+      for (const rec of emps) {
+        if (!savedMap.has(rec.employee.id)) await savePayroll(toRecord(rec));
+      }
+      toast.success("Payroll saved for everyone.");
+    } catch (err) {
+      toast.error(payrollError(err));
+      setBusy("");
+      return;
+    }
+
+    if (!driveReady) {
+      toast.error('Payroll saved, but Google Drive was not connected. Tap "Backup to Google Drive" to try again.');
+      setBusy("");
+      return;
+    }
+
+    await runBackup(list);
+  };
 
   const paid = (sp: PayrollRecord) => run(sp.id, () => markPaid(sp.id), "Marked as paid.");
 
@@ -260,7 +331,7 @@ function PayrollPage() {
         />
         {anyUnsaved && (
           <Button className="h-12" onClick={saveAll} disabled={!ready || busy !== ""}>
-            {busy === "all" ? "Saving..." : "Save all"}
+            {busy === "all" ? "Saving..." : busy === "drive" ? "Saving to Google Drive..." : "Save all"}
           </Button>
         )}
         {anySaved && (
@@ -273,6 +344,11 @@ function PayrollPage() {
           >
             <Printer />
             Print all payslips
+          </Button>
+        )}
+        {anySaved && (
+          <Button variant="outline" className="h-12" onClick={backupNow} disabled={!ready || busy !== ""}>
+            {busy === "drive" ? "Saving to Google Drive..." : "Backup to Google Drive"}
           </Button>
         )}
         <div className="flex h-12 overflow-hidden rounded-md border bg-card" role="group" aria-label="Payslip language">

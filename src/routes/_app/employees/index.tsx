@@ -12,6 +12,7 @@ import { getDB } from "@/lib/db";
 import { fmtDate, todayISO } from "@/lib/calc";
 import { SALARY_TYPE_SHORT, type SalaryType } from "@/lib/types";
 import { errorMessage, importLocalEmployees, useEmployees } from "@/services/employeeService";
+import { matchesName } from "@/lib/tamilSearch";
 
 export const Route = createFileRoute("/_app/employees/")({
   head: () => ({
@@ -58,7 +59,10 @@ function EmployeeList() {
     return items
       .map(({ employee: e, settings: s, role }) => ({ e, s, role, left: !!e.leavingDate && e.leavingDate < today }))
       .filter(({ e, s, role, left }) =>
-        (!term || e.name.toLowerCase().includes(term) || role.toLowerCase().includes(term) || e.phone.replace(/\s/g, "").includes(term.replace(/\s/g, ""))) &&
+        (!term ||
+          matchesName(e.name, q) || // English or Tamil name search (offline)
+          role.toLowerCase().includes(term) ||
+          e.phone.replace(/\s/g, "").includes(term.replace(/\s/g, ""))) &&
         (type === "all" || s?.salaryType === type) &&
         (status === "all" || (status === "left" ? left : !left)))
       .sort((a, b) => a.e.name.localeCompare(b.e.name));
@@ -91,7 +95,7 @@ function EmployeeList() {
           <div className="grid gap-2 md:grid-cols-[1fr_220px_200px] mb-4">
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-5 text-muted-foreground" />
-              <Input placeholder="Search name, role or phone" value={q} onChange={(e) => setQ(e.target.value)} className="h-12 pl-10 bg-card" />
+              <Input placeholder="Search name (English or Tamil), role or phone" value={q} onChange={(e) => setQ(e.target.value)} className="h-12 pl-10 bg-card" />
             </div>
             <div className="grid grid-cols-2 md:contents gap-2">
               <Select value={type} onValueChange={setType}>

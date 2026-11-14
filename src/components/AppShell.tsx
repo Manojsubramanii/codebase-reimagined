@@ -1,7 +1,7 @@
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
   LayoutDashboard, Users, CalendarCheck, Wallet, HandCoins, LifeBuoy, Receipt, History, BarChart3, Settings,
-  Menu, LogOut, PanelLeftClose, PanelLeftOpen, UserPlus,
+  Menu, LogOut, PanelLeftClose, PanelLeftOpen, UserPlus, IndianRupee,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -9,7 +9,7 @@ import logo from "@/assets/Group-3.png";
 import { cn } from "@/lib/utils";
 import { currentUser, signOut, useDB } from "@/lib/db";
 
-type Item = { label: string; icon: typeof Users; to?: "/dashboard" | "/employees" | "/mark-attendance" | "/wages" | "/advances" | "/emergency" | "/payroll" | "/history" | "/reports" | "/settings" };
+type Item = { label: string; icon: typeof Users; to?: string };
 const NAV: Item[] = [
   { label: "Dashboard", icon: LayoutDashboard, to: "/dashboard" },
   { label: "Employees", icon: Users, to: "/employees" },
@@ -21,6 +21,7 @@ const NAV: Item[] = [
   { label: "Monthly Payroll", icon: Receipt, to: "/payroll" },
   { label: "Payment History", icon: History, to: "/history" },
   { label: "Reports", icon: BarChart3, to: "/reports" },
+  { label: "Finance Reports", icon: IndianRupee, to: "/OwnerExpenses" },
   { label: "Settings", icon: Settings, to: "/settings" },
 ];
 
@@ -41,7 +42,7 @@ function NavList({ collapsed, onNavigate }: { collapsed?: boolean; onNavigate?: 
           );
         const active = path.startsWith(n.to);
         return (
-          <Link key={n.label} to={n.to} onClick={onNavigate}
+          <Link key={n.label} to={n.to} onClick={onNavigate} title={collapsed ? n.label : undefined}
             className={cn("flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
               active ? "bg-sidebar-primary text-sidebar-primary-foreground" : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground")}>
             <Icon className="size-5 shrink-0" />

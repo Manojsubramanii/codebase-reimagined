@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
-import { onAuthStateChanged } from "firebase/auth";
 import {
   collection,
   doc,
@@ -12,9 +11,16 @@ import {
 } from "firebase/firestore";
 import { CheckCircle2, LogOut, Search, XCircle } from "lucide-react";
 import { currentUser, signOut } from "@/lib/db";
+import { fieldsFor, type SalarySettings } from "@/lib/types";
 import { logoutUser } from "@/services/authService";
-import { hasLeft, useEmployees } from "@/services/employeeService";
+import { useEmployees } from "@/services/employeeService";
 import { addAdvance, AdvanceLimitError } from "@/services/advanceService";
+import {
+  addExpense,
+  EXPENSE_CATEGORIES as CATEGORIES,
+  type ExpenseAccount,
+  type ExpenseCategory,
+} from "@/services/expenseService";
 // @ts-ignore -- the JavaScript Firebase module has no declaration file.
 import { auth, db } from "@/lib/firebase";
 
@@ -30,15 +36,20 @@ export const Route = createFileRoute("/manager")({
   component: ManagerPage,
 });
 
+type WageMode = "daily" | "weekly";
+type ManagerTab = "wages" | "advances" | "expenses";
+
+// Only what this page needs. Phone, address, photo etc. are not kept here.
 type Employee = {
   id: string;
   name: string;
   role: string;
-  salaryType: string;
-  // The full employee document from Firebase, used to find the wage amount
-  raw: Record<string, unknown>;
+  wageType: WageMode | null; // from the salary type set by the owner
+  dailyRate: number | null;
+  weeklyRate: number | null;
+  advanceLimit: number; // 0 = no limit
 };
-type WageMode = "daily" | "weekly";
+
 type Advance = {
   id: string;
   employeeId: string;
@@ -70,17 +81,19 @@ const en = {
   manager: "MANAGER",
   wages: "Wages",
   advances: "Advances",
+  expenses: "Expenses",
   logout: "Logout",
   language: "Language",
 
   loadingEmployees: "Loading employees...",
   noEmployeesTitle: "No employees yet",
-  noEmployeesHint: 'Add employees to the "employees" collection in Firebase.',
+  noEmployeesHint: "Ask the owner to add employees.",
 
   signedOut: "You are signed out. Please log in again.",
-  permissionDenied: "Firestore blocked this request. Check your Firestore rules.",
-  somethingWrong: "Something went wrong.",
+  permissionDenied: "You do not have permission to do this. Please contact the owner.",
+  somethingWrong: "Something went wrong. Please try again.",
   chooseEmployee: "Choose an employee.",
+  chooseCategory: "Choose a category.",
   badAmount: "Enter an amount greater than 0.",
   overLimit: (limit: string, used: string, left: string) =>
     `Advance limit is ${limit}. ${used} is already outstanding, so at most ${left} more can be given.`,
@@ -101,11 +114,8 @@ const en = {
   searchPlaceholder: "Search by name or role",
   perDay: "day",
   perWeek: "week",
-  setSalaryType: "Set salaryType",
   noAmount: "No amount set",
-  fieldsFound: "Fields found:",
-  noWageEmployees: (mode: WageMode) =>
-    `No ${mode}-wage employees. Set salaryType to "${mode}" on an employee in Firebase.`,
+  noWageEmployees: (mode: WageMode) => `No ${mode}-wage employees.`,
   noMatch: (q: string) => `No employee matches "${q}".`,
   paidOf: (paid: number, total: number) => `${paid} of ${total} paid`,
   paidAtLabel: (time: string) => `Paid at ${time}`,
@@ -135,6 +145,19 @@ const en = {
   nothingYet: "Nothing yet.",
   advanceSavedMsg: (name: string, amount: string) => `Advance of ${amount} saved for ${name}.`,
   advanceSuccessTitle: "Advance saved successfully",
+
+  // expenses tab
+  newExpense: "New expense",
+  timeLabel: "Time",
+  categoryLabel: "Category",
+  selectCategory: "Select category",
+  accountLabel: "Account",
+  cash: "Cash",
+  gpayCard: "GPay / Card",
+  expenseNotePlaceholder: "e.g. repair on machine",
+  addExpense: "Add expense",
+  expenseSuccessTitle: "Expense added successfully",
+  expenseSavedMsg: (category: string, amount: string) => `${category}: ${amount} added.`,
 };
 
 type Dict = typeof en;
@@ -143,18 +166,19 @@ const ta: Dict = {
   manager: "மேலாளர்",
   wages: "ஊதியம்",
   advances: "முன்பணம்",
+  expenses: "செலவுகள்",
   logout: "வெளியேறு",
   language: "மொழி",
 
   loadingEmployees: "ஊழியர்கள் ஏற்றப்படுகிறார்கள்...",
   noEmployeesTitle: "இன்னும் ஊழியர்கள் இல்லை",
-  noEmployeesHint: 'Firebase-இல் உள்ள "employees" தொகுப்பில் ஊழியர்களைச் சேர்க்கவும்.',
+  noEmployeesHint: "ஊழியர்களைச் சேர்க்க உரிமையாளரிடம் கேளுங்கள்.",
 
   signedOut: "நீங்கள் வெளியேறிவிட்டீர்கள். மீண்டும் உள்நுழையவும்.",
-  permissionDenied:
-    "Firestore இந்தக் கோரிக்கையைத் தடுத்துள்ளது. உங்கள் Firestore விதிகளைச் சரிபார்க்கவும்.",
-  somethingWrong: "ஏதோ தவறு ஏற்பட்டுள்ளது.",
+  permissionDenied: "இந்தச் செயலைச் செய்ய உங்களுக்கு அனுமதி இல்லை. உரிமையாளரைத் தொடர்பு கொள்ளவும்.",
+  somethingWrong: "ஏதோ தவறு ஏற்பட்டுள்ளது. மீண்டும் முயற்சிக்கவும்.",
   chooseEmployee: "ஊழியரைத் தேர்ந்தெடுக்கவும்.",
+  chooseCategory: "வகையைத் தேர்ந்தெடுக்கவும்.",
   badAmount: "0-ஐ விட அதிகமான தொகையை உள்ளிடவும்.",
   overLimit: (limit: string, used: string, left: string) =>
     `முன்பணம் வரம்பு ${limit}. ஏற்கனவே ${used} நிலுவையில் உள்ளது, எனவே இன்னும் அதிகபட்சம் ${left} மட்டுமே வழங்கலாம்.`,
@@ -174,11 +198,9 @@ const ta: Dict = {
   searchPlaceholder: "பெயர் அல்லது பணியின் மூலம் தேடுக",
   perDay: "நாள்",
   perWeek: "வாரம்",
-  setSalaryType: "salaryType அமைக்கவும்",
   noAmount: "தொகை அமைக்கப்படவில்லை",
-  fieldsFound: "கண்டறியப்பட்ட புலங்கள்:",
   noWageEmployees: (mode: WageMode) =>
-    `${mode === "daily" ? "தினசரி" : "வாராந்திர"} ஊதிய ஊழியர்கள் இல்லை. Firebase-இல் ஒரு ஊழியருக்கு salaryType-ஐ "${mode}" என அமைக்கவும்.`,
+    `${mode === "daily" ? "தினசரி" : "வாராந்திர"} ஊதிய ஊழியர்கள் இல்லை.`,
   noMatch: (q: string) => `"${q}" என்பதற்குப் பொருந்தும் ஊழியர் இல்லை.`,
   paidOf: (paid: number, total: number) => `${total} பேரில் ${paid} பேருக்கு வழங்கப்பட்டது`,
   paidAtLabel: (time: string) => `வழங்கிய நேரம்: ${time}`,
@@ -208,17 +230,35 @@ const ta: Dict = {
   advanceSavedMsg: (name: string, amount: string) =>
     `${name} அவர்களுக்கான ${amount} முன்பணம் சேமிக்கப்பட்டது.`,
   advanceSuccessTitle: "முன்பணம் வெற்றிகரமாகச் சேமிக்கப்பட்டது",
+
+  newExpense: "புதிய செலவு",
+  timeLabel: "நேரம்",
+  categoryLabel: "வகை",
+  selectCategory: "வகையைத் தேர்ந்தெடுக்கவும்",
+  accountLabel: "கணக்கு",
+  cash: "ரொக்கம்",
+  gpayCard: "GPay / கார்டு",
+  expenseNotePlaceholder: "எ.கா. இயந்திர பழுது",
+  addExpense: "செலவைச் சேர்",
+  expenseSuccessTitle: "செலவு வெற்றிகரமாகச் சேர்க்கப்பட்டது",
+  expenseSavedMsg: (category: string, amount: string) => `${category}: ${amount} சேர்க்கப்பட்டது.`,
 };
 
 const TEXT: Record<Lang, Dict> = { ta, en };
 
 /* ------------------------------------------------------------------ */
-/* Errors                                                               */
+/* Errors (friendly text only; technical details go to the console)    */
 /* ------------------------------------------------------------------ */
 
 type ErrState = {
-  kind: "signedOut" | "permission" | "chooseEmployee" | "badAmount" | "overLimit" | "other";
-  text?: string;
+  kind:
+    | "signedOut"
+    | "permission"
+    | "chooseEmployee"
+    | "chooseCategory"
+    | "badAmount"
+    | "overLimit"
+    | "other";
   limit?: number;
   used?: number;
 } | null;
@@ -229,10 +269,15 @@ function toErr(err: unknown): NonNullable<ErrState> {
       ? String((err as { code: unknown }).code)
       : "";
   if (code.includes("permission-denied")) return { kind: "permission" };
-  return {
-    kind: "other",
-    ...(err instanceof Error ? { text: err.message } : {}),
-  };
+  return { kind: "other" };
+}
+
+// The shared employee hook gives its error as text. Turn it into a friendly message.
+function loadErr(message: string): NonNullable<ErrState> {
+  const m = message.toLowerCase();
+  if (m.includes("signed out")) return { kind: "signedOut" };
+  if (m.includes("blocked") || m.includes("permission")) return { kind: "permission" };
+  return { kind: "other" };
 }
 
 function errText(e: ErrState, t: Dict) {
@@ -244,6 +289,8 @@ function errText(e: ErrState, t: Dict) {
       return t.permissionDenied;
     case "chooseEmployee":
       return t.chooseEmployee;
+    case "chooseCategory":
+      return t.chooseCategory;
     case "badAmount":
       return t.badAmount;
     case "overLimit": {
@@ -252,7 +299,7 @@ function errText(e: ErrState, t: Dict) {
       return t.overLimit(inr(limit), inr(used), inr(Math.max(0, limit - used)));
     }
     default:
-      return e.text || t.somethingWrong;
+      return t.somethingWrong;
   }
 }
 
@@ -288,6 +335,12 @@ const inr = (n: number) =>
     maximumFractionDigits: 0,
   }).format(n);
 
+function toNum(v: unknown): number | null {
+  if (v === null || v === undefined || v === "" || typeof v === "boolean") return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
 // First visible letter of a name. Tamil letters can be several characters long,
 // so charAt(0) would cut them in half.
 type SegmenterCtor = new (
@@ -310,78 +363,20 @@ function initialOf(name: string) {
   return s.charAt(0).toUpperCase();
 }
 
-// Finds the wage amount in an employee document, whatever the field is called.
-// Looks at every numeric field whose name sounds like money (wage, salary, pay,
-// amount, rate...). For the daily list it prefers a field with "day" in the name,
-// for the weekly list one with "week"; otherwise it uses the first money-like field.
-function flatten(
-  data: Record<string, unknown>,
-  prefix = "",
-  depth = 0,
-): [string, unknown][] {
-  const out: [string, unknown][] = [];
-  for (const [k, v] of Object.entries(data)) {
-    const path = prefix ? `${prefix}.${k}` : k;
-    const isPlainObject =
-      v !== null &&
-      typeof v === "object" &&
-      !Array.isArray(v) &&
-      typeof (v as { toMillis?: unknown }).toMillis !== "function";
-    if (isPlainObject && depth < 2) out.push(...flatten(v as Record<string, unknown>, path, depth + 1));
-    else out.push([path, v]);
-  }
-  return out;
-}
-
-const MONEY_KEY =
-  /wage|salary|sal\b|pay|amount|amt|rate|rupee|inr|earn|price|cost|income|per.?day|per.?week|^daily$|^weekly$/i;
-
-// Every numeric field in the employee document whose name sounds like money
-function wageCandidates(data: Record<string, unknown>): [string, number][] {
-  const out: [string, number][] = [];
-  for (const [key, value] of flatten(data)) {
-    if (!MONEY_KEY.test(key)) continue;
-    if (value === null || value === undefined || value === "" || typeof value === "boolean")
-      continue;
-    // Firestore numbers, numeric strings like "600" or "₹600"
-    const n = typeof value === "number" ? value : Number(String(value).replace(/[₹,\s]/g, ""));
-    if (Number.isFinite(n)) out.push([key, n]);
-  }
-  return out;
-}
-
-function findWage(data: Record<string, unknown>, mode: WageMode): number | null {
-  const modeKey = mode === "daily" ? /daily|day/i : /weekly|week/i;
-  const otherKey = mode === "daily" ? /weekly|week|monthly|month/i : /daily|day|monthly|month/i;
-  const candidates = wageCandidates(data);
-  if (candidates.length === 0) return null;
-
-  const forThisMode = candidates.find(([k]) => modeKey.test(k));
-  if (forThisMode) return forThisMode[1];
-  // Skip fields clearly meant for the other mode (e.g. weeklyWage in the daily list)
-  const neutral = candidates.find(([k]) => !otherKey.test(k));
-  return neutral ? neutral[1] : null;
-}
-
-// Which list an employee belongs in: their salaryType when it is set; otherwise guessed
-// from the wage field names (dailyWage -> daily, weeklyWage -> weekly). null = can't tell.
-function wageTypeOf(e: Employee): WageMode | null {
-  const t = e.salaryType;
-  if (/week/.test(t)) return "weekly";
-  if (/dai|day/.test(t)) return "daily";
-  const keys = wageCandidates(e.raw).map(([k]) => k);
-  const hasDaily = keys.some((k) => /daily|day/i.test(k));
-  const hasWeekly = keys.some((k) => /weekly|week/i.test(k));
-  if (hasDaily && !hasWeekly) return "daily";
-  if (hasWeekly && !hasDaily) return "weekly";
+// Which wage list an employee belongs in, from the salary type the owner set.
+// Monthly-salary employees (and anyone not set up) belong in neither list.
+function wageTypeOf(s: SalarySettings | undefined): WageMode | null {
+  if (!s) return null;
+  const f = fieldsFor(s.salaryType);
+  if (f.weekly && !f.daily) return "weekly";
+  if (f.daily && !f.weekly) return "daily";
   return null;
 }
 
-// The amount to show for an employee in the daily / weekly list.
-// A daily-wage employee only gets an amount in the daily list, a weekly one in the weekly list.
+// The amount comes only from the rate the owner saved, never guessed from other fields.
 function wageAmount(e: Employee, mode: WageMode): number | null {
-  if (wageTypeOf(e) !== mode) return null;
-  return findWage(e.raw, mode);
+  if (e.wageType !== mode) return null;
+  return mode === "daily" ? e.dailyRate : e.weeklyRate;
 }
 
 function Segmented<T extends string>({
@@ -394,7 +389,10 @@ function Segmented<T extends string>({
   options: { value: T; label: string }[];
 }) {
   return (
-    <div className="grid grid-cols-2 gap-1 rounded-xl border border-[#E3D5BE] bg-[#F5EBDA] p-1">
+    <div
+      style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
+      className="grid gap-1 rounded-xl border border-[#E3D5BE] bg-[#F5EBDA] p-1"
+    >
       {options.map((o) => (
         <button
           key={o.value}
@@ -501,10 +499,27 @@ function ResultModal({
 
 function ManagerPage() {
   const navigate = useNavigate();
-  const [tab, setTab] = useState<"wages" | "advances">("wages");
-  const [employees, setEmployees] = useState<Employee[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<ErrState>(null);
+  const [tab, setTab] = useState<ManagerTab>("wages");
+
+  // One shared, live employee list (current staff only; people who left are not included).
+  // The same list feeds the Wages and Advances tabs, so employees are read from the database only once.
+  const { items, loading, error: loadError } = useEmployees();
+
+  const employees = useMemo<Employee[]>(
+    () =>
+      items
+        .map(({ employee: e, settings: s, role }) => ({
+          id: e.id,
+          name: e.name || "Unnamed",
+          role,
+          wageType: wageTypeOf(s),
+          dailyRate: toNum(s?.dailyRate),
+          weeklyRate: toNum(s?.weeklyRate),
+          advanceLimit: Number(s?.advanceLimit ?? 0) || 0,
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [items],
+  );
 
   const [lang, setLangState] = useState<Lang>(readLang);
   const t = TEXT[lang];
@@ -529,42 +544,6 @@ function ManagerPage() {
     [isTa],
   );
 
-  // Wait for Firebase to restore the signed-in user before reading Firestore
-  useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (user: unknown) => {
-      if (!user) {
-        setLoading(false);
-        setError({ kind: "signedOut" });
-        return;
-      }
-      try {
-        const snap = await getDocs(collection(db, "employees"));
-        const list: Employee[] = snap.docs
-          .map((d) => ({ id: d.id, data: d.data() as Record<string, unknown> }))
-          .filter((e) => e.data["active"] !== false)
-          // Hide employees who have already left (their data stays in Firebase)
-          .filter((e) => !hasLeft({ leavingDate: (e.data["leavingDate"] as string | null) ?? null }))
-          .map((e) => ({
-            id: e.id,
-            name: String(e.data["name"] ?? "Unnamed"),
-            role: String(e.data["role"] ?? ""),
-            salaryType: String(e.data["salaryType"] ?? "").toLowerCase(),
-            raw: e.data,
-          }))
-          .sort((a, b) => a.name.localeCompare(b.name));
-        // Helps check which fields your employee documents really have
-        if (list[0]) console.log("employee fields:", Object.keys(list[0].raw));
-        setEmployees(list);
-      } catch (err) {
-        console.error("employees load error:", err);
-        setError(toErr(err));
-      } finally {
-        setLoading(false);
-      }
-    });
-    return () => unsubscribe();
-  }, []);
-
   async function handleLogout() {
     signOut();
     await logoutUser();
@@ -576,7 +555,11 @@ function ManagerPage() {
     fontFamily: "'Manrope', 'Noto Serif Tamil', sans-serif",
     lineHeight: isTa ? 1.65 : undefined,
   } as const;
-  const errMsg = errText(error, t);
+
+  // The Expenses tab does not need the employee list, so employee loading/errors only matter on the other tabs.
+  const needsEmployees = tab !== "expenses";
+  const errMsg = needsEmployees && loadError ? errText(loadErr(loadError), t) : "";
+  const heading = tab === "wages" ? t.wages : tab === "advances" ? t.advances : t.expenses;
 
   return (
     <div lang={lang} style={bodyStyle} className="min-h-screen bg-[#FBF3E6] pb-28 text-[#2B1A12]">
@@ -593,7 +576,7 @@ function ManagerPage() {
               className="mt-1 text-3xl font-bold text-[#510A06]"
               style={{ fontFamily: headingFont }}
             >
-              {tab === "wages" ? t.wages : t.advances}
+              {heading}
             </h1>
             <p className="mt-1 text-sm text-[#8A7A63]">{dateLabel}</p>
           </div>
@@ -634,6 +617,7 @@ function ManagerPage() {
             options={[
               { value: "wages", label: t.wages },
               { value: "advances", label: t.advances },
+              { value: "expenses", label: t.expenses },
             ]}
           />
         </div>
@@ -642,25 +626,28 @@ function ManagerPage() {
           <div className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-600">{errMsg}</div>
         )}
 
-        {loading && (
+        {needsEmployees && loading && (
           <div className="mt-4 rounded-xl border border-dashed border-[#E3D5BE] p-8 text-center text-sm text-[#8A7A63]">
             {t.loadingEmployees}
           </div>
         )}
 
-        {!loading && !error && employees.length === 0 && (
+        {needsEmployees && !loading && !loadError && employees.length === 0 && (
           <div className="mt-4 rounded-xl border border-dashed border-[#D9C9AC] bg-[#FFFBF5] p-8 text-center">
             <p className="font-semibold">{t.noEmployeesTitle}</p>
             <p className="mt-1 text-sm text-[#8A7A63]">{t.noEmployeesHint}</p>
           </div>
         )}
 
-        {!loading && !error && employees.length > 0 &&
-          (tab === "wages" ? (
-            <WagesTab employees={employees} t={t} lang={lang} />
-          ) : (
-            <AdvancesTab employees={employees} t={t} />
-          ))}
+        {tab === "wages" && !loading && !loadError && employees.length > 0 && (
+          <WagesTab employees={employees} t={t} lang={lang} />
+        )}
+
+        {tab === "advances" && !loading && !loadError && employees.length > 0 && (
+          <AdvancesTab employees={employees} t={t} />
+        )}
+
+        {tab === "expenses" && <ExpensesTab t={t} lang={lang} />}
       </div>
     </div>
   );
@@ -693,14 +680,10 @@ function WagesTab({ employees, t, lang }: { employees: Employee[]; t: Dict; lang
   const viewKeyRef = useRef(viewKey);
   viewKeyRef.current = viewKey;
 
-  // Daily-wage employees only show under Daily, weekly-wage ones only under Weekly.
-  // If an employee's type can't be told (no salaryType), they show in both so nobody is missed.
+  // Daily tab: only daily-wage employees. Weekly tab: only weekly-wage employees.
+  // Monthly-salary employees and anyone without a salary type are not listed.
   const list = useMemo(
-    () =>
-      employees.filter((e) => {
-        const type = wageTypeOf(e);
-        return type === null || type === mode;
-      }),
+    () => employees.filter((e) => e.wageType === mode),
     [employees, mode],
   );
 
@@ -712,7 +695,7 @@ function WagesTab({ employees, t, lang }: { employees: Employee[]; t: Dict; lang
     );
   }, [list, search]);
 
-  // Load what was already saved for this day / week
+  // Load what was already saved for this day / week (only this wage type)
   useEffect(() => {
     let cancelled = false;
     setPaid({});
@@ -722,13 +705,16 @@ function WagesTab({ employees, t, lang }: { employees: Employee[]; t: Dict; lang
     (async () => {
       try {
         const snap = await getDocs(
-          query(collection(db, "wages"), where("period", "==", period)),
+          query(
+            collection(db, "wages"),
+            where("period", "==", period),
+            where("type", "==", mode),
+          ),
         );
         const existing: Record<string, boolean> = {};
         const times: Record<string, number> = {};
         snap.docs.forEach((d) => {
           const v = d.data();
-          if (v["type"] !== mode) return;
           const id = String(v["employeeId"]);
           existing[id] = v["paid"] === true;
           const ms: number = v["updatedAt"]?.toMillis?.() ?? 0;
@@ -759,7 +745,7 @@ function WagesTab({ employees, t, lang }: { employees: Employee[]; t: Dict; lang
   const pendingCount = list.length - paidCount;
 
   // Pay (value = true) or Undo (value = false). Saves right away, so there is no Submit button.
-  // Same document and fields as before: one document per employee per day/week.
+  // One document per employee per day/week.
   async function setPayment(emp: Employee, value: boolean) {
     if (busy[emp.id]) return;
     const key = `${mode}_${period}`;
@@ -773,7 +759,7 @@ function WagesTab({ employees, t, lang }: { employees: Employee[]; t: Dict; lang
         type: mode,
         period,
         paid: value,
-        amount: amt, // amount at the time it was marked
+        amount: amt, // the owner's saved rate at the time it was marked
         markedBy: auth.currentUser?.uid ?? null,
         updatedAt: serverTimestamp(),
       });
@@ -882,9 +868,7 @@ function WagesTab({ employees, t, lang }: { employees: Employee[]; t: Dict; lang
                     >
                       {amt !== null
                         ? `${inr(amt)} / ${mode === "daily" ? t.perDay : t.perWeek}`
-                        : wageTypeOf(emp) === null
-                          ? t.setSalaryType
-                          : t.noAmount}
+                        : t.noAmount}
                     </span>
                   </div>
                   <p className="truncate text-xs text-[#8A7A63]">{emp.role || "—"}</p>
@@ -894,11 +878,6 @@ function WagesTab({ employees, t, lang }: { employees: Employee[]; t: Dict; lang
                       {t.paidAtLabel(timeLabel(paidAt[emp.id]!))}
                     </p>
                   ) : null}
-                  {amt === null && (
-                    <p className="mt-1 break-words text-[10px] text-[#B0A18A]">
-                      {t.fieldsFound} {flatten(emp.raw).map(([k]) => k).join(", ")}
-                    </p>
-                  )}
                 </div>
               </div>
 
@@ -980,11 +959,8 @@ function AdvancesTab({ employees, t }: { employees: Employee[]; t: Dict }) {
   >(null);
   const closeResult = useCallback(() => setResult(null), []);
 
-  // Advance limit comes from the same place as the owner page: settings.advanceLimit.
-  // 0 / missing = no limit.
-  const { items: empItems, loading: limitsLoading, error: limitsError } = useEmployees();
-  const limitFor = (id: string): number =>
-    empItems.find((r) => r.employee.id === id)?.settings?.advanceLimit ?? 0;
+  // Advance limit comes from the owner's salary settings. 0 / missing = no limit.
+  const limitFor = (id: string): number => employees.find((e) => e.id === id)?.advanceLimit ?? 0;
 
   async function loadAdvances() {
     try {
@@ -1167,9 +1143,6 @@ function AdvancesTab({ employees, t }: { employees: Employee[]; t: Dict }) {
           </div>
 
           {errMsg && <div className="rounded-lg bg-red-50 p-3 text-sm text-red-600">{errMsg}</div>}
-          {limitsError && (
-            <div className="rounded-lg bg-red-50 p-3 text-sm text-red-600">{String(limitsError)}</div>
-          )}
           {savedAdvance && (
             <div className="flex items-center gap-2 rounded-lg bg-green-50 p-3 text-sm font-medium text-green-700">
               <CheckCircle2 className="size-4 shrink-0" />
@@ -1179,7 +1152,7 @@ function AdvancesTab({ employees, t }: { employees: Employee[]; t: Dict }) {
 
           <button
             onClick={save}
-            disabled={saving || limitsLoading || !!limitsError || overLimitNow}
+            disabled={saving || overLimitNow}
             className="h-11 w-full rounded-lg bg-[#510A06] text-sm font-semibold text-white transition hover:bg-[#6B1109] disabled:opacity-50"
           >
             {saving ? t.saving : t.saveAdvance}
@@ -1243,6 +1216,173 @@ function AdvancesTab({ employees, t }: { employees: Employee[]; t: Dict }) {
             ? t.errorBody
             : result?.type === "success"
               ? t.advanceSavedMsg(result.name, inr(result.value))
+              : ""
+        }
+        {...(result?.type === "error" ? { detail: errMsg } : {})}
+        okLabel={t.ok}
+        onClose={closeResult}
+      />
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Tab 3: expense tracker (manager adds; owner sees all)                 */
+/* ------------------------------------------------------------------ */
+
+// The manager can only ADD expenses here. The owner sees them (with charts) on the owner page.
+function ExpensesTab({ t, lang }: { t: Dict; lang: Lang }) {
+  const [category, setCategory] = useState<ExpenseCategory | "">("");
+  const [amount, setAmount] = useState("");
+  const [account, setAccount] = useState<ExpenseAccount>("cash");
+  const [note, setNote] = useState("");
+  const [now, setNow] = useState(() => new Date());
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<ErrState>(null);
+  const [result, setResult] = useState<
+    { type: "success"; category: string; value: number } | { type: "error" } | null
+  >(null);
+  const closeResult = useCallback(() => setResult(null), []);
+
+  const locale = lang === "ta" ? "ta-IN" : "en-IN";
+  const catLabel = (k: string) => {
+    const c = CATEGORIES.find((x) => x.key === k);
+    return c ? c[lang] : k;
+  };
+
+  // Date and time shown on the form are automatic (ticks every 30 seconds)
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(new Date()), 30000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  async function save() {
+    setError(null);
+    setResult(null);
+    const value = Number(amount);
+    if (!category) {
+      setError({ kind: "chooseCategory" });
+      return;
+    }
+    if (!Number.isFinite(value) || value <= 0) {
+      setError({ kind: "badAmount" });
+      return;
+    }
+    setSaving(true);
+    try {
+      await addExpense({ category, amount: value, account, note });
+      // Only reached when the save really succeeded
+      setResult({ type: "success", category: catLabel(category), value });
+      setAmount("");
+      setNote("");
+    } catch (err) {
+      console.error("expense save error:", err);
+      setError(toErr(err));
+      setResult({ type: "error" });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const inputClass =
+    "h-11 w-full rounded-lg border border-[#E3D5BE] bg-white px-3 text-sm outline-none focus:border-[#C2A181]";
+  const errMsg = errText(error, t);
+  const dateText = now.toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" });
+  const timeText = now.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
+
+  return (
+    <>
+      <section className="mt-4 rounded-xl border border-[#E8DCC8] bg-[#FFFBF5] p-4 shadow-sm">
+        <h2 className="font-semibold text-[#510A06]">{t.newExpense}</h2>
+
+        <div className="mt-3 space-y-3">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#8A7A63]">{t.dateLabel}</label>
+              <div className="flex h-11 items-center rounded-lg border border-[#E3D5BE] bg-[#F5EBDA] px-3 text-sm text-[#645B47]">
+                {dateText}
+              </div>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#8A7A63]">{t.timeLabel}</label>
+              <div className="flex h-11 items-center rounded-lg border border-[#E3D5BE] bg-[#F5EBDA] px-3 text-sm text-[#645B47]">
+                {timeText}
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-[#8A7A63]">{t.categoryLabel}</label>
+            <select
+              value={category}
+              onChange={(e) => setCategory(e.target.value as ExpenseCategory | "")}
+              className={inputClass}
+            >
+              <option value="">{t.selectCategory}</option>
+              {CATEGORIES.map((c) => (
+                <option key={c.key} value={c.key}>
+                  {c[lang]}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-[#8A7A63]">{t.amountLabel}</label>
+            <input
+              type="number"
+              inputMode="decimal"
+              min="0"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              placeholder="0"
+              className={inputClass}
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-[#8A7A63]">{t.accountLabel}</label>
+            <Segmented
+              value={account}
+              onChange={setAccount}
+              options={[
+                { value: "cash", label: t.cash },
+                { value: "gpay_card", label: t.gpayCard },
+              ]}
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-[#8A7A63]">{t.noteLabel}</label>
+            <input
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder={t.expenseNotePlaceholder}
+              className={inputClass}
+            />
+          </div>
+
+          {errMsg && <div className="rounded-lg bg-red-50 p-3 text-sm text-red-600">{errMsg}</div>}
+
+          <button
+            onClick={save}
+            disabled={saving}
+            className="h-11 w-full rounded-lg bg-[#510A06] text-sm font-semibold text-white transition hover:bg-[#6B1109] disabled:opacity-50"
+          >
+            {saving ? t.saving : t.addExpense}
+          </button>
+        </div>
+      </section>
+
+      <ResultModal
+        open={result !== null}
+        variant={result?.type === "error" ? "error" : "success"}
+        title={result?.type === "error" ? t.errorTitle : t.expenseSuccessTitle}
+        message={
+          result?.type === "error"
+            ? t.errorBody
+            : result?.type === "success"
+              ? t.expenseSavedMsg(result.category, inr(result.value))
               : ""
         }
         {...(result?.type === "error" ? { detail: errMsg } : {})}

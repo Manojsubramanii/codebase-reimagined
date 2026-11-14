@@ -24,6 +24,7 @@ import {
   type AttStatus,
   type AttendanceEntry,
 } from "@/services/attendanceService";
+import { matchesName } from "@/lib/tamilSearch";
 // @ts-ignore -- the JavaScript Firebase module has no declaration file.
 import { auth, db } from "@/lib/firebase";
 
@@ -71,7 +72,7 @@ const en = {
     } not shown.`,
   lastDay: "Last working day",
 
-  searchPlaceholder: "Search by name or role",
+  searchPlaceholder: "Search by name (English or Tamil) or role",
   loadingEmployees: "Loading employees...",
   noEmployeesTitle: "No employees yet",
   noEmployeesHint: 'Add employees to the "employees" collection in Firebase.',
@@ -128,7 +129,7 @@ const ta: Dict = {
     `இந்தத் தேதியில் பணியில் இல்லாத (விலகிய அல்லது இன்னும் சேராத) ${n} ஊழியர்கள் காட்டப்படவில்லை.`,
   lastDay: "கடைசி வேலை நாள்",
 
-  searchPlaceholder: "பெயர் அல்லது பணியின் மூலம் தேடுக",
+  searchPlaceholder: "பெயர் (ஆங்கிலம் அல்லது தமிழ்) அல்லது பணியின் மூலம் தேடுக",
   loadingEmployees: "ஊழியர்கள் ஏற்றப்படுகிறார்கள்...",
   noEmployeesTitle: "இன்னும் ஊழியர்கள் இல்லை",
   noEmployeesHint: 'Firebase-இல் உள்ள "employees" தொகுப்பில் ஊழியர்களைச் சேர்க்கவும்.',
@@ -549,11 +550,14 @@ export function AttendanceBoard({
     return () => unsubscribe();
   }, []);
 
+  // Search by name in English (Tanglish) or Tamil, or by role.
+  // Example: typing "mur" finds முருகன், முருகேசன், முரளி (works offline).
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = search.trim();
     if (!q) return roster;
+    const lower = q.toLowerCase();
     return roster.filter(
-      (e) => e.name.toLowerCase().includes(q) || e.role.toLowerCase().includes(q),
+      (e) => matchesName(e.name, q) || e.role.toLowerCase().includes(lower),
     );
   }, [roster, search]);
 

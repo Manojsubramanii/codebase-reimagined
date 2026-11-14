@@ -31,6 +31,26 @@ function localToday() {
   return `${d.getFullYear()}-${m}-${day}`;
 }
 
+// Dates may be saved as "YYYY-MM-DD" text or as a Firestore Timestamp / Date.
+// Always turn them into "YYYY-MM-DD" ("" when missing or not a valid date).
+function toISODate(v: unknown): string {
+  if (!v) return "";
+  if (typeof v === "string") return v.slice(0, 10);
+  let d: Date | null = null;
+  if (v instanceof Date) d = v;
+  else if (
+    typeof v === "object" &&
+    "toDate" in v &&
+    typeof (v as { toDate: unknown }).toDate === "function"
+  ) {
+    d = (v as { toDate: () => Date }).toDate();
+  }
+  if (!d || Number.isNaN(d.getTime())) return "";
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${m}-${day}`;
+}
+
 /**
  * True when the employee has already left: the leaving date is before `on` (default today).
  * On the leaving date itself they still count as working.
@@ -101,8 +121,8 @@ function fromDoc(id: string, d: Record<string, any>): EmployeeRecord {
     address: String(d["address"] ?? ""),
     phone: String(d["phone"] ?? ""),
     dob: String(d["dob"] ?? ""),
-    joiningDate: String(d["joiningDate"] ?? ""),
-    leavingDate: d["leavingDate"] ? String(d["leavingDate"]) : null,
+    joiningDate: toISODate(d["joiningDate"]),
+    leavingDate: toISODate(d["leavingDate"]) || null,
     photo: d["photo"] ? String(d["photo"]) : null,
     createdAt: String(d["createdAt"] ?? ""),
     updatedAt: String(d["updatedAt"] ?? ""),
@@ -128,9 +148,11 @@ export function errorMessage(err: unknown) {
   const code =
     typeof err === "object" && err !== null && "code" in err ? String(err.code) : "";
   if (code.includes("permission-denied")) {
-    return "Firestore blocked this. Only the owner can add or edit employees. Check your Firestore rules.";
+    return "You do not have permission to do this. Please contact the owner.";
   }
-  return err instanceof Error ? err.message : "Something went wrong.";
+  // Show our own messages (like the duplicate phone one); keep technical errors out of the screen.
+  if (err instanceof Error && !code) return err.message;
+  return "Something went wrong. Please try again.";
 }
 
 /**
@@ -196,11 +218,15 @@ export async function saveEmployee(
   settings: SalarySettings,
   role: string,
 ) {
-  const dup = await getDocs(
-    query(collection(db, "employees"), where("phoneDigits", "==", digits(employee.phone))),
-  );
-  if (dup.docs.some((d) => d.id !== employee.id)) {
-    throw new Error("Another employee already uses this phone number.");
+  // Only check for a duplicate when a phone number was entered
+  const phone = digits(employee.phone);
+  if (phone) {
+    const dup = await getDocs(
+      query(collection(db, "employees"), where("phoneDigits", "==", phone)),
+    );
+    if (dup.docs.some((d) => d.id !== employee.id)) {
+      throw new Error("Another employee already uses this phone number.");
+    }
   }
   await setDoc(doc(db, "employees", employee.id), toDoc(employee, settings, role));
 }
@@ -208,11 +234,15 @@ export async function saveEmployee(
 /** One-time copy of employees from this device's local storage to Firebase. */
 export async function importLocalEmployees(list: Employee[]) {
   const local = getDB();
-  const batch = writeBatch(db);
-  list.forEach((e) => {
-    const s = local.salarySettings.find((x) => x.employeeId === e.id);
-    batch.set(doc(db, "employees", e.id), toDoc(e, s, ""));
-  });
-  await batch.commit();
+  // Firestore allows at most 500 writes per batch, so copy in smaller groups
+  const SIZE = 400;
+  for (let i = 0; i < list.length; i += SIZE) {
+    const batch = writeBatch(db);
+    list.slice(i, i + SIZE).forEach((e) => {
+      const s = local.salarySettings.find((x) => x.employeeId === e.id);
+      batch.set(doc(db, "employees", e.id), toDoc(e, s, ""));
+    });
+    await batch.commit();
+  }
   return list.length;
 }

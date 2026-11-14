@@ -206,8 +206,8 @@ function Dashboard() {
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mt-5">
         <Button asChild size="lg" className="h-12"><Link to="/employees/new"><UserPlus />Add Employee</Link></Button>
         <Button asChild size="lg" variant="outline" className="h-12 bg-card"><Link to="/employees"><Users />View Employees</Link></Button>
-        <Button size="lg" variant="outline" className="h-12 bg-card" disabled title="Available in the next step"><CalendarCheck />Attendance</Button>
-        <Button size="lg" variant="outline" className="h-12 bg-card" disabled title="Available in the next step"><Receipt />Payroll</Button>
+        <Button asChild size="lg" variant="outline" className="h-12 bg-card"><Link to="/mark-attendance"><CalendarCheck />Attendance</Link></Button>
+        <Button asChild size="lg" variant="outline" className="h-12 bg-card"><Link to="/payroll"><Receipt />Payroll</Link></Button>
       </div>
 
       <div className="grid lg:grid-cols-2 gap-4 mt-5">

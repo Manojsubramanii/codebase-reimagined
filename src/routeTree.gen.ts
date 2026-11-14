@@ -14,6 +14,7 @@ import { Route as AppRouteRouteImport } from './routes/_app/route'
 import { Route as HrRouteImport } from './routes/hr'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as ManagerRouteImport } from './routes/manager'
+import { Route as AppOwnerExpensesRouteImport } from './routes/_app/OwnerExpenses'
 import { Route as AppAdvancesRouteImport } from './routes/_app/advances'
 import { Route as AppDashboardRouteImport } from './routes/_app/dashboard'
 import { Route as AppEmergencyRouteImport } from './routes/_app/emergency'
@@ -23,7 +24,6 @@ import { Route as AppPayrollRouteImport } from './routes/_app/payroll'
 import { Route as AppReportsRouteImport } from './routes/_app/reports'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppWagesRouteImport } from './routes/_app/wages'
-import { Route as OwnerAttendanceRouteImport } from './routes/owner.attendance'
 import { Route as AppEmployeesIndexRouteImport } from './routes/_app/employees/index'
 import { Route as AppEmployeesNewRouteImport } from './routes/_app/employees/new'
 import { Route as AppEmployeesIdIndexRouteImport } from './routes/_app/employees/$id.index'
@@ -52,6 +52,11 @@ const ManagerRoute = ManagerRouteImport.update({
   id: '/manager',
   path: '/manager',
   getParentRoute: () => rootRouteImport,
+} as any)
+const AppOwnerExpensesRoute = AppOwnerExpensesRouteImport.update({
+  id: '/OwnerExpenses',
+  path: '/OwnerExpenses',
+  getParentRoute: () => AppRouteRoute,
 } as any)
 const AppAdvancesRoute = AppAdvancesRouteImport.update({
   id: '/advances',
@@ -98,11 +103,6 @@ const AppWagesRoute = AppWagesRouteImport.update({
   path: '/wages',
   getParentRoute: () => AppRouteRoute,
 } as any)
-const OwnerAttendanceRoute = OwnerAttendanceRouteImport.update({
-  id: '/owner/attendance',
-  path: '/owner/attendance',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const AppEmployeesIndexRoute = AppEmployeesIndexRouteImport.update({
   id: '/employees/',
   path: '/employees/',
@@ -129,6 +129,7 @@ export interface FileRoutesByFullPath {
   '/hr': typeof HrRoute
   '/login': typeof LoginRoute
   '/manager': typeof ManagerRoute
+  '/OwnerExpenses': typeof AppOwnerExpensesRoute
   '/advances': typeof AppAdvancesRoute
   '/dashboard': typeof AppDashboardRoute
   '/emergency': typeof AppEmergencyRoute
@@ -138,7 +139,6 @@ export interface FileRoutesByFullPath {
   '/reports': typeof AppReportsRoute
   '/settings': typeof AppSettingsRoute
   '/wages': typeof AppWagesRoute
-  '/owner/attendance': typeof OwnerAttendanceRoute
   '/employees/new': typeof AppEmployeesNewRoute
   '/employees/': typeof AppEmployeesIndexRoute
   '/employees/$id/edit': typeof AppEmployeesIdEditRoute
@@ -149,6 +149,7 @@ export interface FileRoutesByTo {
   '/hr': typeof HrRoute
   '/login': typeof LoginRoute
   '/manager': typeof ManagerRoute
+  '/OwnerExpenses': typeof AppOwnerExpensesRoute
   '/advances': typeof AppAdvancesRoute
   '/dashboard': typeof AppDashboardRoute
   '/emergency': typeof AppEmergencyRoute
@@ -158,7 +159,6 @@ export interface FileRoutesByTo {
   '/reports': typeof AppReportsRoute
   '/settings': typeof AppSettingsRoute
   '/wages': typeof AppWagesRoute
-  '/owner/attendance': typeof OwnerAttendanceRoute
   '/employees/new': typeof AppEmployeesNewRoute
   '/employees': typeof AppEmployeesIndexRoute
   '/employees/$id/edit': typeof AppEmployeesIdEditRoute
@@ -171,6 +171,7 @@ export interface FileRoutesById {
   '/hr': typeof HrRoute
   '/login': typeof LoginRoute
   '/manager': typeof ManagerRoute
+  '/_app/OwnerExpenses': typeof AppOwnerExpensesRoute
   '/_app/advances': typeof AppAdvancesRoute
   '/_app/dashboard': typeof AppDashboardRoute
   '/_app/emergency': typeof AppEmergencyRoute
@@ -180,7 +181,6 @@ export interface FileRoutesById {
   '/_app/reports': typeof AppReportsRoute
   '/_app/settings': typeof AppSettingsRoute
   '/_app/wages': typeof AppWagesRoute
-  '/owner/attendance': typeof OwnerAttendanceRoute
   '/_app/employees/new': typeof AppEmployeesNewRoute
   '/_app/employees/': typeof AppEmployeesIndexRoute
   '/_app/employees/$id/edit': typeof AppEmployeesIdEditRoute
@@ -193,6 +193,7 @@ export interface FileRouteTypes {
     | '/hr'
     | '/login'
     | '/manager'
+    | '/OwnerExpenses'
     | '/advances'
     | '/dashboard'
     | '/emergency'
@@ -202,7 +203,6 @@ export interface FileRouteTypes {
     | '/reports'
     | '/settings'
     | '/wages'
-    | '/owner/attendance'
     | '/employees/new'
     | '/employees/'
     | '/employees/$id/edit'
@@ -213,6 +213,7 @@ export interface FileRouteTypes {
     | '/hr'
     | '/login'
     | '/manager'
+    | '/OwnerExpenses'
     | '/advances'
     | '/dashboard'
     | '/emergency'
@@ -222,7 +223,6 @@ export interface FileRouteTypes {
     | '/reports'
     | '/settings'
     | '/wages'
-    | '/owner/attendance'
     | '/employees/new'
     | '/employees'
     | '/employees/$id/edit'
@@ -234,6 +234,7 @@ export interface FileRouteTypes {
     | '/hr'
     | '/login'
     | '/manager'
+    | '/_app/OwnerExpenses'
     | '/_app/advances'
     | '/_app/dashboard'
     | '/_app/emergency'
@@ -243,7 +244,6 @@ export interface FileRouteTypes {
     | '/_app/reports'
     | '/_app/settings'
     | '/_app/wages'
-    | '/owner/attendance'
     | '/_app/employees/new'
     | '/_app/employees/'
     | '/_app/employees/$id/edit'
@@ -256,7 +256,6 @@ export interface RootRouteChildren {
   HrRoute: typeof HrRoute
   LoginRoute: typeof LoginRoute
   ManagerRoute: typeof ManagerRoute
-  OwnerAttendanceRoute: typeof OwnerAttendanceRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -295,6 +294,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/manager'
       preLoaderRoute: typeof ManagerRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/_app/OwnerExpenses': {
+      id: '/_app/OwnerExpenses'
+      path: '/OwnerExpenses'
+      fullPath: '/OwnerExpenses'
+      preLoaderRoute: typeof AppOwnerExpensesRouteImport
+      parentRoute: typeof AppRouteRoute
     }
     '/_app/advances': {
       id: '/_app/advances'
@@ -359,13 +365,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppWagesRouteImport
       parentRoute: typeof AppRouteRoute
     }
-    '/owner/attendance': {
-      id: '/owner/attendance'
-      path: '/owner/attendance'
-      fullPath: '/owner/attendance'
-      preLoaderRoute: typeof OwnerAttendanceRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/_app/employees/': {
       id: '/_app/employees/'
       path: '/employees'
@@ -398,6 +397,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface AppRouteRouteChildren {
+  AppOwnerExpensesRoute: typeof AppOwnerExpensesRoute
   AppAdvancesRoute: typeof AppAdvancesRoute
   AppDashboardRoute: typeof AppDashboardRoute
   AppEmergencyRoute: typeof AppEmergencyRoute
@@ -414,6 +414,7 @@ interface AppRouteRouteChildren {
 }
 
 const AppRouteRouteChildren: AppRouteRouteChildren = {
+  AppOwnerExpensesRoute: AppOwnerExpensesRoute,
   AppAdvancesRoute: AppAdvancesRoute,
   AppDashboardRoute: AppDashboardRoute,
   AppEmergencyRoute: AppEmergencyRoute,
@@ -439,7 +440,6 @@ const rootRouteChildren: RootRouteChildren = {
   HrRoute: HrRoute,
   LoginRoute: LoginRoute,
   ManagerRoute: ManagerRoute,
-  OwnerAttendanceRoute: OwnerAttendanceRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
