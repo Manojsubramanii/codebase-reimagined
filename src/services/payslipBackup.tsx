@@ -1,70 +1,65 @@
-// src/services/payslipBackup.tsx
-// 1) Turns each payslip into a PDF (looks exactly like your printed payslip, Tamil included)
-// 2) Uploads all PDFs to Google Drive:  Payslips Backup > November 2026 > Payslip_Name_November_2026.pdf
-// 3) ONLY the payslips that reached Drive successfully are then deleted from Firebase.
-//
-// Install once:  npm i jspdf html2canvas-pro
-// (html2canvas-pro is used because Tailwind v4 colours break the plain html2canvas)
+import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import html2canvas from "html2canvas-pro";
 import { jsPDF } from "jspdf";
-import { Sheet, type SlipData } from "@/components/Payslip"; // adjust path if different
+import { Sheet, type SlipData } from "@/components/Payslip";
 import type { Lang } from "@/lib/payslipLabels";
-import { savePayslipsToDrive, type DriveResult } from "@/services/driveService";
+import { getMonthFolder, uploadPdf } from "@/services/driveService";
 
-const FONT_CSS = `
+export type BackupItem = { id: string; slip: SlipData };
+
+export type BackupResult = {
+  saved: string[]; // names of payslips uploaded
+  failed: { name: string; error: string }[];
+};
+
+// Same Tamil font rules the Payslip dialog uses, so the PDF looks identical.
+const TAMIL_CSS = `
   @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Tamil:wght@400;500;600;700&display=swap');
   .payslip-sheet[lang="ta"] { font-family: 'Noto Sans Tamil', 'Latha', 'Nirmala UI', sans-serif; }
   .payslip-sheet[lang="ta"] * { letter-spacing: normal !important; text-transform: none !important; }
-  .payslip-sheet { box-shadow: none !important; margin: 0 !important; max-width: none !important; width: 800px; }
 `;
 
-/** Renders one payslip off-screen and returns it as an A4 PDF Blob. */
-export async function makePayslipPdf(slip: SlipData, lang: Lang): Promise<Blob> {
+async function slipToPdf(slip: SlipData, lang: Lang): Promise<Blob> {
+  // Render the slip off-screen at a fixed width
   const host = document.createElement("div");
   host.style.cssText = "position:fixed;left:-10000px;top:0;width:800px;background:#fff;";
+  const style = document.createElement("style");
+  style.textContent = TAMIL_CSS;
+  host.appendChild(style);
+  const mount = document.createElement("div");
+  host.appendChild(mount);
   document.body.appendChild(host);
-  const root = createRoot(host);
+
+  const root = createRoot(mount);
   try {
-    flushSync(() =>
-      root.render(
-        <>
-          <style>{FONT_CSS}</style>
-          <Sheet s={slip} lang={lang} />
-        </>,
-      ),
-    );
+    flushSync(() => root.render(createElement(Sheet, { s: slip, lang })));
 
-    // wait for logo + fonts
-    await Promise.all(
-      [...host.querySelectorAll("img")].map((img) =>
-        img.complete
-          ? null
-          : new Promise((res) => {
-              img.onload = img.onerror = () => res(null);
-            }),
-      ),
-    );
+    // Make sure fonts (including Tamil) and the logo are ready before capturing
+    if (lang === "ta") {
+      await document.fonts.load('16px "Noto Sans Tamil"', "அ").catch(() => undefined);
+    }
     await document.fonts.ready;
-    await new Promise((r) => setTimeout(r, 300));
+    await Promise.all(
+      Array.from(mount.querySelectorAll("img")).map((img) =>
+        img.complete ? Promise.resolve() : new Promise((r) => { img.onload = img.onerror = () => r(null); }),
+      ),
+    );
 
-    const el = host.querySelector("article") as HTMLElement;
+    const el = mount.querySelector<HTMLElement>(".payslip-sheet")!;
     const canvas = await html2canvas(el, { scale: 2, backgroundColor: "#ffffff", useCORS: true });
 
     const pdf = new jsPDF({ unit: "mm", format: "a4" });
-    const pageW = 210;
-    const pageH = 297;
-    const margin = 10;
-    const maxW = pageW - margin * 2;
-    const maxH = pageH - margin * 2;
+    const maxW = 190;
+    const maxH = 277;
     let w = maxW;
-    let h = (canvas.height / canvas.width) * w;
+    let h = (canvas.height * w) / canvas.width;
     if (h > maxH) {
       h = maxH;
-      w = (canvas.width / canvas.height) * h;
+      w = (canvas.width * h) / canvas.height;
     }
-    pdf.addImage(canvas.toDataURL("image/jpeg", 0.95), "JPEG", (pageW - w) / 2, margin, w, h);
+    pdf.addImage(canvas.toDataURL("image/jpeg", 0.92), "JPEG", (210 - w) / 2, 10, w, h);
     return pdf.output("blob");
   } finally {
     root.unmount();
@@ -72,47 +67,34 @@ export async function makePayslipPdf(slip: SlipData, lang: Lang): Promise<Blob> 
   }
 }
 
-export type BackupResult = DriveResult & { deleted: number };
+const safe = (s: string) => s.replace(/[^\p{L}\p{N}_-]+/gu, "_").replace(/^_+|_+$/g, "") || "employee";
 
 /**
- * Call this when the owner taps "Save all".
- * items: every payslip of the month. `id` = the Firebase document id of that payslip.
- * deleteFromFirebase: receives ONLY the ids that were safely saved to Drive.
+ * Builds a PDF for each payslip and uploads it to Google Drive: Payslips/<month>/<name>_<month>.pdf
+ * Existing files with the same name are replaced. One failure does not stop the rest.
  */
 export async function backupAllPayslips(opts: {
-  items: { id: string; slip: SlipData }[];
-  month: string; // "2026-11"
+  items: BackupItem[];
+  month: string;
   lang: Lang;
-  deleteFromFirebase?: (ids: string[]) => Promise<void>;
-  onProgress?: (done: number, total: number) => void;
 }): Promise<BackupResult> {
-  const { items, month, lang, deleteFromFirebase, onProgress } = opts;
-  const monthLabel = new Date(`${month}-01T00:00:00`).toLocaleDateString("en-US", {
-    month: "long",
-    year: "numeric",
-  }); // "November 2026"
+  const { items, month, lang } = opts;
+  const result: BackupResult = { saved: [], failed: [] };
+  if (items.length === 0) return result;
 
-  // Two employees with the same name must not overwrite each other's file
-  const seen = new Map<string, number>();
-  const named = items.map((i) => {
-    const n = (seen.get(i.slip.name) ?? 0) + 1;
-    seen.set(i.slip.name, n);
-    return { id: i.id, employeeName: n > 1 ? `${i.slip.name}_${n}` : i.slip.name };
-  });
-  const byId = new Map(items.map((i) => [i.id, i.slip]));
+  const folderId = await getMonthFolder(month);
 
-  const result = await savePayslipsToDrive({
-    items: named,
-    month,
-    monthLabel,
-    makePdf: (it) => makePayslipPdf(byId.get(it.id)!, lang),
-    ...(onProgress ? { onProgress } : {}),
-  });
-
-  let deleted = 0;
-  if (deleteFromFirebase && result.saved.length > 0) {
-    await deleteFromFirebase(result.saved.map((s) => s.id));
-    deleted = result.saved.length;
+  for (const { id, slip } of items) {
+    try {
+      const pdf = await slipToPdf(slip, lang);
+      // id is "<month>_<employeeId>"; adding it keeps two employees with the same name from clashing
+      const empId = id.slice(month.length + 1);
+      await uploadPdf(folderId, `${safe(slip.name)}_${safe(empId)}_${month}.pdf`, pdf);
+      result.saved.push(slip.name);
+    } catch (err) {
+      console.error("payslip backup failed for", slip.name, err);
+      result.failed.push({ name: slip.name, error: err instanceof Error ? err.message : String(err) });
+    }
   }
-  return { ...result, deleted };
+  return result;
 }

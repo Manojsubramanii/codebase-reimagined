@@ -8,7 +8,17 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Payslip, type SlipData } from "@/components/Payslip";
 import type { Lang } from "@/lib/payslipLabels";
-import { computePayroll, daysInMonth, fmtDate, fmtMonth, inr, prevMonth, round2, thisMonth } from "@/lib/calc";
+import {
+  computePayroll,
+  daysInMonth,
+  fmtDate,
+  fmtMonth,
+  inr,
+  prevMonth,
+  round2,
+  thisMonth,
+  todayISO,
+} from "@/lib/calc";
 import { SALARY_TYPES } from "@/lib/types";
 import { useEmployees, type EmployeeRecord } from "@/services/employeeService";
 import { useAttendance } from "@/services/attendanceService";
@@ -241,7 +251,6 @@ function PayrollPage() {
   }
 
   // Manual button: backs up (or re-uploads, replacing the old PDFs) every payslip of the month.
-  // Use it again after "Pay all" so the PDFs show "Paid".
   const backupNow = async () => {
     try {
       await getDriveToken(); // must come first: opens the Google permission popup from the tap
@@ -290,17 +299,53 @@ function PayrollPage() {
 
   const paid = (sp: PayrollRecord) => run(sp.id, () => markPaid(sp.id), "Marked as paid.");
 
-  const payAll = () =>
-    run(
-      "payall",
-      async () => {
-        for (const rec of emps) {
-          const sp = savedMap.get(rec.employee.id);
-          if (sp && sp.status !== "paid") await markPaid(sp.id);
-        }
-      },
-      "All saved salaries marked as paid.",
-    );
+  // Pay all: marks every saved salary as paid, then automatically re-uploads
+  // those payslips to Google Drive so the PDFs show "Paid" with the paid date.
+  const payAll = async () => {
+    setBusy("payall");
+
+    // Ask for Google Drive permission FIRST, while the tap is still fresh
+    let driveReady = true;
+    try {
+      await getDriveToken();
+    } catch (err) {
+      console.error(err);
+      driveReady = false;
+    }
+
+    // Build the "Paid" slips BEFORE the state changes (savedMap is stale afterwards).
+    // Only employees with a saved payroll are included, because only those get paid.
+    const today = todayISO();
+    const list = emps
+      .filter((rec) => savedMap.has(rec.employee.id))
+      .map((rec) => {
+        const v = slipFor(rec);
+        return {
+          id: `${month}_${rec.employee.id}`,
+          slip: { ...v, status: "paid" as const, paidOn: v.paidOn ?? today },
+        };
+      });
+
+    try {
+      for (const rec of emps) {
+        const sp = savedMap.get(rec.employee.id);
+        if (sp && sp.status !== "paid") await markPaid(sp.id);
+      }
+      toast.success("All saved salaries marked as paid.");
+    } catch (err) {
+      toast.error(payrollError(err));
+      setBusy("");
+      return;
+    }
+
+    if (!driveReady) {
+      toast.error('Marked as paid, but Google Drive was not connected. Tap "Backup to Google Drive" to update the PDFs.');
+      setBusy("");
+      return;
+    }
+
+    await runBackup(list);
+  };
 
   const undo = (sp: PayrollRecord) => {
     if (sp.status === "paid" && !window.confirm("This salary is marked as paid. Remove it anyway?")) return;
@@ -379,7 +424,11 @@ function PayrollPage() {
             unpaidSaved.length > 0 ? (
               <Button className="h-10" onClick={payAll} disabled={busy !== ""}>
                 <CheckCircle2 />
-                {busy === "payall" ? "Paying..." : `Pay all (${unpaidSaved.length})`}
+                {busy === "payall"
+                  ? "Paying..."
+                  : busy === "drive"
+                    ? "Saving to Google Drive..."
+                    : `Pay all (${unpaidSaved.length})`}
               </Button>
             ) : (
               <Pill tone="ok">All paid</Pill>
