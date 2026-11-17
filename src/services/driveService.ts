@@ -1,39 +1,62 @@
-import { getAuth, GoogleAuthProvider, linkWithPopup, reauthenticateWithPopup } from "firebase/auth";
-
 const SCOPE = "https://www.googleapis.com/auth/drive.file";
 const ROOT_FOLDER_NAME = "Payslips";
 const FOLDER_MIME = "application/vnd.google-apps.folder";
+const CLIENT_ID = import.meta.env["VITE_GOOGLE_CLIENT_ID"] as string;
 
 let cached: { token: string; expires: number } | null = null;
 const folderCache = new Map<string, string>(); // "parentId/name" -> folderId
 
+// Load Google's sign-in script early so the popup opens instantly on click
+let gisReady: Promise<void> | null = null;
+function loadGis(): Promise<void> {
+  if (gisReady) return gisReady;
+  gisReady = new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = "https://accounts.google.com/gsi/client";
+    s.onload = () => resolve();
+    s.onerror = () => {
+      gisReady = null;
+      reject(new Error("Could not load Google sign-in."));
+    };
+    document.head.appendChild(s);
+  });
+  return gisReady;
+}
+if (typeof window !== "undefined") void loadGis().catch(() => undefined);
+
 /**
  * Opens the Google permission popup (if needed) and returns a Drive access token.
  * Must be called directly from a click, or the browser will block the popup.
+ * This does NOT touch your Firebase login, so any Google account can be used for Drive.
  */
 export async function getDriveToken(): Promise<string> {
   if (cached && cached.expires > Date.now()) return cached.token;
+  if (!CLIENT_ID) throw new Error("VITE_GOOGLE_CLIENT_ID is missing.");
+  await loadGis();
 
-  const auth = getAuth();
-  const user = auth.currentUser;
-  if (!user) throw new Error("Please sign in first.");
-
-  const provider = new GoogleAuthProvider();
-  provider.addScope(SCOPE);
-
-  // Reauthenticate (or link Google) so the logged-in user does NOT change.
-  const hasGoogle = user.providerData.some((p) => p.providerId === "google.com");
-  const result = hasGoogle
-    ? await reauthenticateWithPopup(user, provider)
-    : await linkWithPopup(user, provider);
-
-  const credential = GoogleAuthProvider.credentialFromResult(result);
-  const token = credential?.accessToken;
-  if (!token) throw new Error("Google did not return an access token.");
-
-  // Tokens last about 1 hour; refresh a little early.
-  cached = { token, expires: Date.now() + 50 * 60 * 1000 };
-  return token;
+  return new Promise<string>((resolve, reject) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const google = (window as any).google;
+    const client = google.accounts.oauth2.initTokenClient({
+      client_id: CLIENT_ID,
+      scope: SCOPE,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      callback: (resp: any) => {
+        if (resp.error || !resp.access_token) {
+          reject(new Error(resp.error_description || resp.error || "No token received."));
+          return;
+        }
+        cached = {
+          token: resp.access_token,
+          expires: Date.now() + (Number(resp.expires_in ?? 3600) - 600) * 1000,
+        };
+        resolve(resp.access_token);
+      },
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      error_callback: (err: any) => reject(new Error(err?.type || "Google popup failed.")),
+    });
+    client.requestAccessToken();
+  });
 }
 
 async function drive(path: string, init: RequestInit = {}, upload = false) {
