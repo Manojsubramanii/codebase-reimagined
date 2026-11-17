@@ -22,6 +22,7 @@ export type ExpenseCategory =
   | "food"
   | "packing"
   | "maintenance"
+  | "computer"
   | "others";
 
 // Salary is NOT here on purpose: salary is handled by the owner.
@@ -35,6 +36,7 @@ export const EXPENSE_CATEGORIES: { key: ExpenseCategory; en: string; ta: string 
   { key: "food", en: "Tea / Food", ta: "தேநீர் / உணவு" },
   { key: "packing", en: "Packing", ta: "பேக்கிங்" },
   { key: "maintenance", en: "Maintenance", ta: "பராமரிப்பு" },
+  { key: "computer", en: "Computer", ta: "கணினி" },
   { key: "others", en: "Others", ta: "மற்றவை" },
 ];
 
@@ -46,6 +48,7 @@ export type Expense = {
   amount: number;
   account: ExpenseAccount;
   note: string;
+  paidTo: string; // who the money was paid to, e.g. "Suresh (designer)"; empty if not given
   date: string; // YYYY-MM-DD, set automatically at save time
   time: string; // HH:mm, set automatically at save time
   createdMs: number;
@@ -56,6 +59,7 @@ export type NewExpense = {
   amount: number;
   account: ExpenseAccount;
   note: string;
+  paidTo?: string;
 };
 
 function pad(n: number) {
@@ -69,6 +73,7 @@ export async function addExpense(input: NewExpense): Promise<void> {
     amount: input.amount,
     account: input.account,
     note: input.note.trim(),
+    paidTo: (input.paidTo ?? "").trim(),
     date: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`,
     time: `${pad(now.getHours())}:${pad(now.getMinutes())}`,
     createdBy: auth.currentUser?.uid ?? null,
@@ -89,6 +94,7 @@ export async function getExpenses(max = 500): Promise<Expense[]> {
       amount: Number(v["amount"] ?? 0),
       account: (v["account"] === "gpay_card" ? "gpay_card" : "cash") as ExpenseAccount,
       note: String(v["note"] ?? ""),
+      paidTo: String(v["paidTo"] ?? ""),
       date: String(v["date"] ?? ""),
       time: String(v["time"] ?? ""),
       createdMs: v["createdAt"]?.toMillis?.() ?? 0,

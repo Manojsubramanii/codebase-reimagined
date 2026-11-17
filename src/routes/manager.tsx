@@ -155,6 +155,8 @@ const en = {
   cash: "Cash",
   gpayCard: "GPay / Card",
   expenseNotePlaceholder: "e.g. repair on machine",
+  paidToLabel: "Paid to (optional)",
+  paidToPlaceholder: "e.g. Suresh (designer)",
   addExpense: "Add expense",
   expenseSuccessTitle: "Expense added successfully",
   expenseSavedMsg: (category: string, amount: string) => `${category}: ${amount} added.`,
@@ -239,6 +241,8 @@ const ta: Dict = {
   cash: "ரொக்கம்",
   gpayCard: "GPay / கார்டு",
   expenseNotePlaceholder: "எ.கா. இயந்திர பழுது",
+  paidToLabel: "யாருக்கு வழங்கப்பட்டது (விருப்பம்)",
+  paidToPlaceholder: "எ.கா. சுரேஷ் (டிசைனர்)",
   addExpense: "செலவைச் சேர்",
   expenseSuccessTitle: "செலவு வெற்றிகரமாகச் சேர்க்கப்பட்டது",
   expenseSavedMsg: (category: string, amount: string) => `${category}: ${amount} சேர்க்கப்பட்டது.`,
@@ -1236,6 +1240,7 @@ function ExpensesTab({ t, lang }: { t: Dict; lang: Lang }) {
   const [amount, setAmount] = useState("");
   const [account, setAccount] = useState<ExpenseAccount>("cash");
   const [note, setNote] = useState("");
+  const [paidTo, setPaidTo] = useState("");
   const [now, setNow] = useState(() => new Date());
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<ErrState>(null);
@@ -1270,11 +1275,12 @@ function ExpensesTab({ t, lang }: { t: Dict; lang: Lang }) {
     }
     setSaving(true);
     try {
-      await addExpense({ category, amount: value, account, note });
+      await addExpense({ category, amount: value, account, note, paidTo: paidTo.trim() });
       // Only reached when the save really succeeded
       setResult({ type: "success", category: catLabel(category), value });
       setAmount("");
       setNote("");
+      setPaidTo("");
     } catch (err) {
       console.error("expense save error:", err);
       setError(toErr(err));
@@ -1352,14 +1358,25 @@ function ExpensesTab({ t, lang }: { t: Dict; lang: Lang }) {
             />
           </div>
 
-          <div>
-            <label className="mb-1 block text-xs font-medium text-[#8A7A63]">{t.noteLabel}</label>
-            <input
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder={t.expenseNotePlaceholder}
-              className={inputClass}
-            />
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#8A7A63]">{t.noteLabel}</label>
+              <input
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder={t.expenseNotePlaceholder}
+                className={inputClass}
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#8A7A63]">{t.paidToLabel}</label>
+              <input
+                value={paidTo}
+                onChange={(e) => setPaidTo(e.target.value)}
+                placeholder={t.paidToPlaceholder}
+                className={inputClass}
+              />
+            </div>
           </div>
 
           {errMsg && <div className="rounded-lg bg-red-50 p-3 text-sm text-red-600">{errMsg}</div>}
