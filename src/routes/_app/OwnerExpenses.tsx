@@ -1882,19 +1882,18 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
       {/* ================= PDF REPORT (only visible when printing) ================= */}
 
       <div id="oe-print" className="hidden text-[11px] leading-snug text-black print:block">
+        {/* Header */}
         <div className="mb-3 border-b-2 border-black pb-2">
           <p className="text-[10px] font-bold tracking-widest">
             {lang === "ta" ? "மாயோன்" : "MAAYON"}
           </p>
           <h1 className="text-xl font-bold">{t.reportTitle}</h1>
           <p className="mt-1">
-            {t.periodLabel}: <b>{rangeLabel}</b> · {t.generatedOn}:{" "}
-            {fmtFull(iso(new Date()))}
+            {t.periodLabel}: <b>{rangeLabel}</b> · {t.generatedOn}: {fmtFull(iso(new Date()))}
           </p>
         </div>
 
-        {/* Summary */}
-
+        {/* 1. Summary */}
         <h2 className="mb-1 mt-3 text-sm font-bold">{t.summary}</h2>
         <table className="w-full border-collapse">
           <tbody>
@@ -1903,46 +1902,124 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
                 [t.total, inr(total)],
                 [t.entriesCol, String(rows.length)],
                 [t.avg, inr(Math.round(dayAvg))],
-                [t.cash, inr(cashTotal)],
-                [t.gpayCard, inr(gpayTotal)],
                 ...(projected !== null
                   ? ([[t.projected, inr(Math.round(projected))]] as [string, string][])
+                  : []),
+                ...(hasPrev && prevTotal > 0
+                  ? ([
+                      [
+                        range === "7d" ? t.vsWeek : t.vsMonth,
+                        `${total >= prevTotal ? "▲" : "▼"} ${Math.abs(
+                          Math.round(((total - prevTotal) / prevTotal) * 100)
+                        )}%  (${inr(prevTotal)})`,
+                      ],
+                    ] as [string, string][])
                   : []),
               ] as [string, string][]
             ).map(([label, value]) => (
               <tr key={label}>
                 <td className={td}>{label}</td>
+                <td className={tdR}><b>{value}</b></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+
+        {/* 2. Insights */}
+        <h2 className="mb-1 mt-4 text-sm font-bold">{t.insights}</h2>
+        <table className="w-full border-collapse">
+          <tbody>
+            {insightCards.map((c) => (
+              <tr key={c.label}>
+                <td className={td}>{c.label}</td>
                 <td className={tdR}>
-                  <b>{value}</b>
+                  <b>{c.value}</b>
+                  {c.sub ? ` (${c.sub})` : ""}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
 
-        {/* Categories */}
+        {/* 3. Payment breakdown */}
+        <h2 className="mb-1 mt-4 text-sm font-bold">{t.byAccount}</h2>
+        <div className="mb-1 flex h-3 w-full overflow-hidden rounded border border-[#999]">
+          <div style={{ width: `${total ? (cashTotal / total) * 100 : 0}%`, background: CASH }} />
+          <div style={{ width: `${total ? (gpayTotal / total) * 100 : 0}%`, background: GPAY }} />
+        </div>
+        <table className="w-full border-collapse">
+          <thead>
+            <tr>
+              <th className={th}>{t.accountCol}</th>
+              <th className={th + " text-right"}>{t.shareCol}</th>
+              <th className={th + " text-right"}>{t.amountCol}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {[
+              { label: t.cash, v: cashTotal, color: CASH },
+              { label: t.gpayCard, v: gpayTotal, color: GPAY },
+            ].map((a) => (
+              <tr key={a.label}>
+                <td className={td}>
+                  <span
+                    style={{
+                      display: "inline-block",
+                      width: 8,
+                      height: 8,
+                      marginRight: 5,
+                      background: a.color,
+                    }}
+                  />
+                  {a.label}
+                </td>
+                <td className={tdR}>{total ? Math.round((a.v / total) * 100) : 0}%</td>
+                <td className={tdR}>{inr(a.v)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
 
+        {/* 4. Categories (with bars) */}
         <h2 className="mb-1 mt-4 text-sm font-bold">{t.byCategory}</h2>
         <table className="w-full border-collapse">
           <thead>
             <tr>
               <th className={th}>{t.categoryCol}</th>
+              <th className={th} style={{ width: "30%" }}></th>
               <th className={th + " text-right"}>{t.entriesCol}</th>
               <th className={th + " text-right"}>{t.shareCol}</th>
               <th className={th + " text-right"}>{t.amountCol}</th>
             </tr>
           </thead>
           <tbody>
-            {byCategory.map((c) => (
-              <tr key={c.key}>
-                <td className={td}>{catLabel(c.key)}</td>
-                <td className={tdR}>{rows.filter((e) => e.category === c.key).length}</td>
-                <td className={tdR}>{total ? Math.round((c.value / total) * 100) : 0}%</td>
-                <td className={tdR}>{inr(c.value)}</td>
-              </tr>
-            ))}
+            {byCategory.map((c) => {
+              const pct = total ? Math.round((c.value / total) * 100) : 0;
+              return (
+                <tr key={c.key}>
+                  <td className={td}>
+                    <span
+                      style={{
+                        display: "inline-block",
+                        width: 8,
+                        height: 8,
+                        marginRight: 5,
+                        background: c.color,
+                      }}
+                    />
+                    {catLabel(c.key)}
+                  </td>
+                  <td className={td}>
+                    <div style={{ height: 6, width: `${pct}%`, background: c.color }} />
+                  </td>
+                  <td className={tdR}>{rows.filter((e) => e.category === c.key).length}</td>
+                  <td className={tdR}>{pct}%</td>
+                  <td className={tdR}>{inr(c.value)}</td>
+                </tr>
+              );
+            })}
             <tr>
-              <td className={td + " font-bold"}>{t.grandTotal}</td>
+              <td className={td + " font-bold"} colSpan={2}>{t.grandTotal}</td>
               <td className={tdR + " font-bold"}>{rows.length}</td>
               <td className={tdR + " font-bold"}>100%</td>
               <td className={tdR + " font-bold"}>{inr(total)}</td>
@@ -1950,16 +2027,90 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
           </tbody>
         </table>
 
-        {/* Paid to */}
+        {/* 5. Spending trend chart */}
+        <div className="break-inside-avoid">
+          <h2 className="mb-1 mt-4 text-sm font-bold">{t.trend}</h2>
+          <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full">
+            {[0, 0.5, 1].map((f) => (
+              <line
+                key={f}
+                x1={pL}
+                x2={W - pR}
+                y1={pT + f * (H - pT - pB)}
+                y2={pT + f * (H - pT - pB)}
+                stroke="#ccc"
+                strokeDasharray="4 5"
+              />
+            ))}
+            <line
+              x1={pL}
+              x2={W - pR}
+              y1={yAt(dayAvg)}
+              y2={yAt(dayAvg)}
+              stroke="#C2A181"
+              strokeDasharray="5 5"
+            />
+            {n > 0 && <path d={areaPath} fill="#510A06" fillOpacity={0.12} />}
+            {n > 0 && (
+              <path
+                d={linePath}
+                fill="none"
+                stroke="#510A06"
+                strokeWidth={2.5}
+                strokeLinejoin="round"
+              />
+            )}
+            {n <= 31 &&
+              perDay.map((d, i) => (
+                <circle key={d.date} cx={xAt(i)} cy={yAt(d.value)} r={3} fill="#510A06" />
+              ))}
+            {perDay.map((d, i) =>
+              i % labelEvery === 0 ? (
+                <text key={d.date} x={xAt(i)} y={H - 7} textAnchor="middle" fontSize={11} fill="#555">
+                  {d.date.slice(8)}
+                </text>
+              ) : null
+            )}
+          </svg>
+          <p className="text-[10px]">
+            — {t.spending} &nbsp; - - {t.average}: {inr(Math.round(dayAvg))}
+          </p>
+        </div>
 
+        {/* 6. Weekday pattern */}
+        <div className="break-inside-avoid">
+          <h2 className="mb-1 mt-4 text-sm font-bold">{t.weekday}</h2>
+          <table className="w-full border-collapse">
+            <tbody>
+              {weekdayTotals.map((v, i) => (
+                <tr key={i}>
+                  <td className={td} style={{ width: "15%" }}>{t.weekdays[i]}</td>
+                  <td className={td}>
+                    <div
+                      style={{
+                        height: 6,
+                        width: `${(v / weekdayMax) * 100}%`,
+                        background: v === weekdayMax && v > 0 ? "#510A06" : "#C2A181",
+                      }}
+                    />
+                  </td>
+                  <td className={tdR} style={{ width: "22%" }}>{inr(v)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        {/* 7. Paid to */}
         {paidToList.length > 0 && (
-          <>
+          <div className="break-inside-avoid">
             <h2 className="mb-1 mt-4 text-sm font-bold">{t.paidToTitle}</h2>
             <table className="w-full border-collapse">
               <thead>
                 <tr>
                   <th className={th}>{t.paidToCol}</th>
                   <th className={th + " text-right"}>{t.entriesCol}</th>
+                  <th className={th + " text-right"}>{t.shareCol}</th>
                   <th className={th + " text-right"}>{t.amountCol}</th>
                 </tr>
               </thead>
@@ -1968,29 +2119,59 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
                   <tr key={p.name}>
                     <td className={td}>{p.name}</td>
                     <td className={tdR}>{p.count}</td>
+                    <td className={tdR}>{total ? Math.round((p.total / total) * 100) : 0}%</td>
                     <td className={tdR}>{inr(p.total)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          </>
+          </div>
         )}
 
-        {/* Month comparison */}
+        {/* 8. Top 5 expenses */}
+        <div className="break-inside-avoid">
+          <h2 className="mb-1 mt-4 text-sm font-bold">{t.topExpenses}</h2>
+          <table className="w-full border-collapse">
+            <thead>
+              <tr>
+                <th className={th}>#</th>
+                <th className={th}>{t.dateCol}</th>
+                <th className={th}>{t.categoryCol}</th>
+                <th className={th}>{t.paidToCol}</th>
+                <th className={th}>{t.noteCol}</th>
+                <th className={th + " text-right"}>{t.amountCol}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {topExpenses.map((e, i) => (
+                <tr key={e.id}>
+                  <td className={td}>{i + 1}</td>
+                  <td className={td}>{fmtFull(e.date)}</td>
+                  <td className={td}>{catLabel(e.category)}</td>
+                  <td className={td}>{e.paidTo || "—"}</td>
+                  <td className={td}>{e.note || "—"}</td>
+                  <td className={tdR}>{inr(e.amount)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
 
+        {/* 9. Compare months */}
         {!sameMonth && (
           <>
-            <h2 className="mb-1 mt-4 text-sm font-bold">
+            <div style={{ pageBreakBefore: "always" }} />
+            <h2 className="mb-1 mt-2 text-sm font-bold">
               {t.compareTitle}: {cmpList.map((x) => monthLabel(x.key)).join(" vs ")}
             </h2>
+
+            {/* 9a. Metrics */}
             <table className="w-full border-collapse">
               <thead>
                 <tr>
-                  <th className={th}>{t.categoryCol}</th>
+                  <th className={th}>{t.metric}</th>
                   {cmpList.map((x) => (
-                    <th key={x.key} className={th + " text-right"}>
-                      {monthLabel(x.key)}
-                    </th>
+                    <th key={x.key} className={th + " text-right"}>{monthLabel(x.key)}</th>
                   ))}
                   {cmpList.slice(1).map((_x, i) => (
                     <th key={i} className={th + " text-right"}>
@@ -2000,27 +2181,144 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
                 </tr>
               </thead>
               <tbody>
-                {cmpCats.map((c) => (
-                  <tr key={c.key}>
-                    <td className={td}>{catLabel(c.key)}</td>
-                    {c.vals.map((v, i) => (
-                      <td key={i} className={tdR}>
-                        {inr(v)}
-                      </td>
+                {(
+                  [
+                    [t.total, cmpList.map((x) => x.total), true],
+                    [t.avg, cmpList.map((x) => Math.round(x.avg)), true],
+                    [t.cash, cmpList.map((x) => x.cash), true],
+                    [t.gpayCard, cmpList.map((x) => x.gpay), true],
+                    [t.biggest, cmpList.map((x) => x.biggest), true],
+                    [t.entriesCol, cmpList.map((x) => x.count), false],
+                  ] as [string, number[], boolean][]
+                ).map(([label, vals, money]) => (
+                  <tr key={label}>
+                    <td className={td}>{label}</td>
+                    {vals.map((v, i) => (
+                      <td key={i} className={tdR}>{money ? inr(v) : v}</td>
                     ))}
-                    {c.vals.slice(1).map((v, i) => (
+                    {vals.slice(1).map((v, i) => (
                       <td key={i} className={tdR}>
-                        <Delta a={c.vals[i] ?? 0} b={v} t={t} />
+                        <Delta a={vals[i] ?? 0} b={v} t={t} />
                       </td>
                     ))}
                   </tr>
                 ))}
+              </tbody>
+            </table>
+
+            {/* 9b. Cumulative chart */}
+            <div className="break-inside-avoid">
+              <h3 className="mb-1 mt-4 text-xs font-bold">{t.cumulative}</h3>
+              <svg viewBox={`0 0 ${W} ${CH}`} className="h-auto w-full">
+                {[0, 0.5, 1].map((f) => (
+                  <line
+                    key={f}
+                    x1={pL}
+                    x2={W - pR}
+                    y1={pT + f * (CH - pT - pB)}
+                    y2={pT + f * (CH - pT - pB)}
+                    stroke="#ccc"
+                    strokeDasharray="4 5"
+                  />
+                ))}
+                <text x={pL + 2} y={pT - 3} fontSize={10} fill="#555">{inr(cMax)}</text>
+                {cmpList.map((x, i) =>
+                  x.cum.length > 0 ? (
+                    <g key={x.key}>
+                      <path
+                        d={cumPath(x.cum)}
+                        fill="none"
+                        stroke={CMP_COLORS[i]}
+                        strokeWidth={2.5}
+                        strokeLinejoin="round"
+                      />
+                      <circle
+                        cx={cx(x.cum.length - 1)}
+                        cy={cy(x.cum[x.cum.length - 1] ?? 0)}
+                        r={4}
+                        fill={CMP_COLORS[i]}
+                      />
+                    </g>
+                  ) : null
+                )}
+                {Array.from({ length: cn }, (_, i) =>
+                  (i + 1) % cumLabelEvery === 0 || i === 0 ? (
+                    <text key={i} x={cx(i)} y={CH - 7} textAnchor="middle" fontSize={11} fill="#555">
+                      {i + 1}
+                    </text>
+                  ) : null
+                )}
+              </svg>
+              <p className="text-[10px]">
+                {cmpList.map((x, i) => (
+                  <span key={x.key} style={{ marginRight: 12 }}>
+                    <span
+                      style={{
+                        display: "inline-block",
+                        width: 14,
+                        height: 3,
+                        marginRight: 4,
+                        verticalAlign: "middle",
+                        background: CMP_COLORS[i],
+                      }}
+                    />
+                    {monthLabel(x.key)}
+                  </span>
+                ))}
+                ({t.dayLabel})
+              </p>
+            </div>
+
+            {/* 9c. Category comparison */}
+            <h3 className="mb-1 mt-4 text-xs font-bold">{t.catCompare}</h3>
+            <table className="w-full border-collapse">
+              <thead>
+                <tr>
+                  <th className={th}>{t.categoryCol}</th>
+                  {cmpList.map((x) => (
+                    <th key={x.key} className={th + " text-right"}>{monthLabel(x.key)}</th>
+                  ))}
+                  {cmpList.slice(1).map((_x, i) => (
+                    <th key={i} className={th + " text-right"}>
+                      {cmpList.length === 2 ? t.change : `${i + 1}→${i + 2}`}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {cmpCats.map((c) => {
+                  const max = Math.max(1, ...cmpCats.flatMap((x) => x.vals));
+                  return (
+                    <tr key={c.key}>
+                      <td className={td}>
+                        {catLabel(c.key)}
+                        {c.vals.map((v, i) => (
+                          <div
+                            key={i}
+                            style={{
+                              height: 4,
+                              marginTop: 2,
+                              width: `${(v / max) * 100}%`,
+                              background: CMP_COLORS[i],
+                            }}
+                          />
+                        ))}
+                      </td>
+                      {c.vals.map((v, i) => (
+                        <td key={i} className={tdR}>{inr(v)}</td>
+                      ))}
+                      {c.vals.slice(1).map((v, i) => (
+                        <td key={i} className={tdR}>
+                          <Delta a={c.vals[i] ?? 0} b={v} t={t} />
+                        </td>
+                      ))}
+                    </tr>
+                  );
+                })}
                 <tr>
                   <td className={td + " font-bold"}>{t.grandTotal}</td>
                   {cmpList.map((x) => (
-                    <td key={x.key} className={tdR + " font-bold"}>
-                      {inr(x.total)}
-                    </td>
+                    <td key={x.key} className={tdR + " font-bold"}>{inr(x.total)}</td>
                   ))}
                   {cmpList.slice(1).map((x, i) => (
                     <td key={i} className={tdR + " font-bold"}>
@@ -2033,8 +2331,51 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
           </>
         )}
 
-        {/* Every record */}
+        {/* 10. Category-wise details (every note and amount) */}
+        <div style={{ pageBreakBefore: "always" }} />
+        {byCategory.map((c) => {
+          const list = rows.filter((e) => e.category === c.key);
+          return (
+            <div key={c.key} className="mb-3">
+              <h2
+                className="mb-1 mt-3 text-sm font-bold"
+                style={{ borderLeft: `4px solid ${c.color}`, paddingLeft: 6 }}
+              >
+                {t.detail(catLabel(c.key))} — {inr(c.value)}
+              </h2>
+              <table className="w-full border-collapse">
+                <thead>
+                  <tr>
+                    <th className={th}>{t.dateCol}</th>
+                    <th className={th}>{t.paidToCol}</th>
+                    <th className={th}>{t.noteCol}</th>
+                    <th className={th}>{t.accountCol}</th>
+                    <th className={th + " text-right"}>{t.amountCol}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {list.map((e) => (
+                    <tr key={e.id}>
+                      <td className={td}>
+                        {fmtFull(e.date)} <span className="text-[9px]">{e.time}</span>
+                      </td>
+                      <td className={td}>{e.paidTo || "—"}</td>
+                      <td className={td}>{e.note || "—"}</td>
+                      <td className={td}>{e.account === "cash" ? t.cash : t.gpayCard}</td>
+                      <td className={tdR}>{inr(e.amount)}</td>
+                    </tr>
+                  ))}
+                  <tr>
+                    <td className={td + " font-bold"} colSpan={4}>{t.grandTotal}</td>
+                    <td className={tdR + " font-bold"}>{inr(c.value)}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          );
+        })}
 
+        {/* 11. All records, in date order */}
         <h2 className="mb-1 mt-4 text-sm font-bold">{t.allRecords}</h2>
         <table className="w-full border-collapse">
           <thead>
@@ -2063,9 +2404,7 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
               </tr>
             ))}
             <tr>
-              <td className={td + " font-bold"} colSpan={5}>
-                {t.grandTotal}
-              </td>
+              <td className={td + " font-bold"} colSpan={5}>{t.grandTotal}</td>
               <td className={tdR + " font-bold"}>{inr(total)}</td>
             </tr>
           </tbody>
