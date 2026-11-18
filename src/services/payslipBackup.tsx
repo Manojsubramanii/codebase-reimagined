@@ -5,7 +5,7 @@ import html2canvas from "html2canvas-pro";
 import { jsPDF } from "jspdf";
 import { Sheet, prepareLogo, type SlipData } from "@/components/Payslip";
 import type { Lang } from "@/lib/payslipLabels";
-import { getMonthFolder, uploadPdf } from "@/services/driveService";
+import { getEmployeeFolder, getMonthFolder, uploadPdf } from "@/services/driveService";
 
 export type BackupItem = { id: string; slip: SlipData };
 
@@ -71,8 +71,14 @@ async function slipToPdf(slip: SlipData, lang: Lang): Promise<Blob> {
   }
 }
 
-// \p{M} keeps Tamil vowel signs and the pulli (்), which are marks and not letters
-const safe = (s: string) => s.replace(/[^\p{L}\p{M}\p{N}_-]+/gu, "_").replace(/^_+|_+$/g, "") || "employee";
+// Only removes characters Google Drive / file systems cannot use. All languages (Tamil etc.) are kept.
+const safe = (s: string) =>
+  s
+    .normalize("NFC")
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ")
+    .replace(/\s+/g, "_")
+    .replace(/^_+|_+$/g, "") || "employee";
 
 /**
  * Builds a PDF for each payslip and uploads it to Google Drive: Payslips/<month>/<name>_<month>.pdf
@@ -100,7 +106,9 @@ export async function backupAllPayslips(opts: {
       const empId = id.slice(month.length + 1);
       const base = safe(slip.name);
       const suffix = (nameCount.get(base) ?? 0) > 1 ? `_${safe(empId).slice(0, 4)}` : "";
-      await uploadPdf(folderId, `${base}${suffix}_${month}.pdf`, pdf);
+      // One folder per employee inside the month folder, with the payslip PDF inside it
+      const empFolderId = await getEmployeeFolder(folderId, `${base}${suffix}`);
+      await uploadPdf(empFolderId, `${base}${suffix}_${month}.pdf`, pdf);
       result.saved.push(slip.name);
     } catch (err) {
       console.error("payslip backup failed for", slip.name, err);

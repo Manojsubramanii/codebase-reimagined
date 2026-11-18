@@ -91,7 +91,7 @@ async function getOrCreateFolder(name: string, parentId: string | null): Promise
   if (!id) {
     const created = await drive("/files?fields=id", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json; charset=UTF-8" },
       body: JSON.stringify({
         name,
         mimeType: FOLDER_MIME,
@@ -108,6 +108,11 @@ async function getOrCreateFolder(name: string, parentId: string | null): Promise
 export async function getMonthFolder(month: string): Promise<string> {
   const root = await getOrCreateFolder(ROOT_FOLDER_NAME, null);
   return getOrCreateFolder(month, root);
+}
+
+/** Returns the folder id for Payslips/<month>/<employee>, creating it if needed. */
+export async function getEmployeeFolder(monthFolderId: string, employeeFolderName: string): Promise<string> {
+  return getOrCreateFolder(employeeFolderName, monthFolderId);
 }
 
 /** Uploads a PDF into the folder. If a file with the same name exists there, it is replaced. */
