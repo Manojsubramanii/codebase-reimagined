@@ -71,7 +71,8 @@ async function slipToPdf(slip: SlipData, lang: Lang): Promise<Blob> {
   }
 }
 
-const safe = (s: string) => s.replace(/[^\p{L}\p{N}_-]+/gu, "_").replace(/^_+|_+$/g, "") || "employee";
+// \p{M} keeps Tamil vowel signs and the pulli (்), which are marks and not letters
+const safe = (s: string) => s.replace(/[^\p{L}\p{M}\p{N}_-]+/gu, "_").replace(/^_+|_+$/g, "") || "employee";
 
 /**
  * Builds a PDF for each payslip and uploads it to Google Drive: Payslips/<month>/<name>_<month>.pdf
@@ -88,12 +89,18 @@ export async function backupAllPayslips(opts: {
 
   const folderId = await getMonthFolder(month);
 
+  // Count names so the short id is only added when two employees share a name
+  const nameCount = new Map<string, number>();
+  for (const { slip } of items) nameCount.set(safe(slip.name), (nameCount.get(safe(slip.name)) ?? 0) + 1);
+
   for (const { id, slip } of items) {
     try {
       const pdf = await slipToPdf(slip, lang);
-      // id is "<month>_<employeeId>"; adding it keeps two employees with the same name from clashing
+      // id is "<month>_<employeeId>"; only for duplicate names add 4 characters of it
       const empId = id.slice(month.length + 1);
-      await uploadPdf(folderId, `${safe(slip.name)}_${safe(empId)}_${month}.pdf`, pdf);
+      const base = safe(slip.name);
+      const suffix = (nameCount.get(base) ?? 0) > 1 ? `_${safe(empId).slice(0, 4)}` : "";
+      await uploadPdf(folderId, `${base}${suffix}_${month}.pdf`, pdf);
       result.saved.push(slip.name);
     } catch (err) {
       console.error("payslip backup failed for", slip.name, err);
