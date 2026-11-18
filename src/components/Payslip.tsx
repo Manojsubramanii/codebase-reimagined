@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import logo from "@/assets/Group-3.png";
 import "@fontsource/manrope/600.css";
@@ -40,6 +41,42 @@ const th =
   "border border-neutral-300 bg-neutral-100 px-3 py-1.5 text-left text-[11px] font-semibold uppercase tracking-wide text-black";
 const td = "border border-neutral-300 px-3 py-1.5 text-black";
 const detail = "border border-neutral-300 px-3 py-1 pl-8 text-xs text-neutral-600";
+
+// Inline styles beat the global `thead th { color: primary-foreground }` rule and html2canvas quirks.
+const thStyle = { color: "#000", backgroundColor: "#f5f5f5" } as const;
+
+// The logo is turned into a plain black silhouette (same as the print filter) so it is
+// visible on screen, in print and in the Drive PDF. Done with a canvas because
+// html2canvas ignores CSS filters.
+let blackLogo: string | null = null;
+let logoPromise: Promise<string> | null = null;
+export function prepareLogo(): Promise<string> {
+  if (blackLogo) return Promise.resolve(blackLogo);
+  if (!logoPromise) {
+    logoPromise = new Promise<string>((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const c = document.createElement("canvas");
+          c.width = img.naturalWidth;
+          c.height = img.naturalHeight;
+          const ctx = c.getContext("2d")!;
+          ctx.drawImage(img, 0, 0);
+          ctx.globalCompositeOperation = "source-in";
+          ctx.fillStyle = "#000";
+          ctx.fillRect(0, 0, c.width, c.height);
+          blackLogo = c.toDataURL("image/png");
+        } catch {
+          blackLogo = logo;
+        }
+        resolve(blackLogo);
+      };
+      img.onerror = () => resolve((blackLogo = logo));
+      img.src = logo;
+    });
+  }
+  return logoPromise;
+}
 
 // Always show an explicit minus sign when an amount is negative.
 // Note: the payroll service clamps netSalary at 0 and stores the uncovered
@@ -201,7 +238,7 @@ export function Sheet({ s, lang }: { s: SlipData; lang: Lang }) {
         <div className="brand-print">
           <div className="flex items-center gap-3">
             <img
-              src={logo}
+              src={blackLogo ?? logo}
               alt="Maayon Groups"
               className="h-12 w-auto shrink-0 object-contain"
             />
@@ -240,10 +277,10 @@ export function Sheet({ s, lang }: { s: SlipData; lang: Lang }) {
 
       {/* Earnings */}
       <table className="mt-5 w-full border-collapse">
-        <thead>
+        <thead style={{ backgroundColor: "#f5f5f5", color: "#000" }}>
           <tr>
-            <th className={th}>{t.earnings}</th>
-            <th className={`${th} text-right`}>{t.amount}</th>
+            <th className={th} style={thStyle}>{t.earnings}</th>
+            <th className={`${th} text-right`} style={thStyle}>{t.amount}</th>
           </tr>
         </thead>
         <tbody>
@@ -263,10 +300,10 @@ export function Sheet({ s, lang }: { s: SlipData; lang: Lang }) {
 
       {/* Reduction (deductions) */}
       <table className="mt-4 w-full border-collapse">
-        <thead>
+        <thead style={{ backgroundColor: "#f5f5f5", color: "#000" }}>
           <tr>
-            <th className={th}>{t.deductions}</th>
-            <th className={`${th} text-right`}>{t.amount}</th>
+            <th className={th} style={thStyle}>{t.deductions}</th>
+            <th className={`${th} text-right`} style={thStyle}>{t.amount}</th>
           </tr>
         </thead>
         <tbody>
@@ -375,6 +412,10 @@ export function Payslip({
   lang?: Lang;
 }) {
   const t = T[lang];
+  const [, setReady] = useState(false);
+  useEffect(() => {
+    void prepareLogo().then(() => setReady(true));
+  }, []);
   return createPortal(
     <div className="payslip-portal fixed inset-0 z-50 overflow-y-auto bg-black/60 p-4">
       <style>{`

@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import html2canvas from "html2canvas-pro";
 import { jsPDF } from "jspdf";
-import { Sheet, type SlipData } from "@/components/Payslip";
+import { Sheet, prepareLogo, type SlipData } from "@/components/Payslip";
 import type { Lang } from "@/lib/payslipLabels";
 import { getMonthFolder, uploadPdf } from "@/services/driveService";
 
@@ -17,11 +17,15 @@ export type BackupResult = {
 // Same Tamil font rules the Payslip dialog uses, so the PDF looks identical.
 const TAMIL_CSS = `
   @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Tamil:wght@400;500;600;700&display=swap');
+  .payslip-sheet { color: #000; background: #fff; }
   .payslip-sheet[lang="ta"] { font-family: 'Noto Sans Tamil', 'Latha', 'Nirmala UI', sans-serif; }
   .payslip-sheet[lang="ta"] * { letter-spacing: normal !important; text-transform: none !important; }
 `;
 
 async function slipToPdf(slip: SlipData, lang: Lang): Promise<Blob> {
+  // Make sure the black logo is ready BEFORE the slip is rendered
+  await prepareLogo();
+
   // Render the slip off-screen at a fixed width
   const host = document.createElement("div");
   host.style.cssText = "position:fixed;left:-10000px;top:0;width:800px;background:#fff;";
