@@ -35,8 +35,10 @@ export type SlipData = {
   paidOn: string | null;
 };
 
-const th = "border border-neutral-300 bg-neutral-100 px-3 py-1.5 text-left text-[11px] font-semibold uppercase tracking-wide";
-const td = "border border-neutral-300 px-3 py-1.5";
+// Explicit text-black so headings never inherit a light colour from dark mode / global styles
+const th =
+  "border border-neutral-300 bg-neutral-100 px-3 py-1.5 text-left text-[11px] font-semibold uppercase tracking-wide text-black";
+const td = "border border-neutral-300 px-3 py-1.5 text-black";
 const detail = "border border-neutral-300 px-3 py-1 pl-8 text-xs text-neutral-600";
 
 // Always show an explicit minus sign when an amount is negative.
@@ -200,18 +202,18 @@ export function Sheet({ s, lang }: { s: SlipData; lang: Lang }) {
           <div className="flex items-center gap-3">
             <img
               src={logo}
-              alt=""
-              className="h-12 w-auto shrink-0 object-contain grayscale"
+              alt="Maayon Groups"
+              className="h-12 w-auto shrink-0 object-contain"
             />
             <div className="leading-tight">
               <div
-                className="text-xl font-bold"
+                className="text-xl font-bold text-black"
                 style={{ fontFamily: "'El Messiri', serif" }}
               >
                 Maayon Groups
               </div>
               <div
-                className="text-xs font-semibold"
+                className="text-xs font-semibold text-black"
                 style={{ fontFamily: "'Manrope', sans-serif" }}
               >
                 Krishna Traders
@@ -220,7 +222,7 @@ export function Sheet({ s, lang }: { s: SlipData; lang: Lang }) {
           </div>
           <div className="mt-1 text-xs text-neutral-600">{t.tagline}</div>
         </div>
-        <div className="text-right">
+        <div className="text-right text-black">
           <div className="text-lg font-bold uppercase tracking-wide">{t.payslip}</div>
           <div className="font-medium">{monthL(s.month)}</div>
           <div className="text-xs text-neutral-600">
@@ -230,7 +232,7 @@ export function Sheet({ s, lang }: { s: SlipData; lang: Lang }) {
       </div>
 
       {/* Employee: name, phone and pay period stacked on the left */}
-      <div className="mt-4 flex flex-col items-start gap-1">
+      <div className="mt-4 flex flex-col items-start gap-1 text-black">
         <div><span className="text-neutral-600">{t.employee}: </span><b>{s.name}</b></div>
         <div><span className="text-neutral-600">{t.phone}: </span>{s.phone || "—"}</div>
         <div><span className="text-neutral-600">{t.payPeriod}: </span>{dateL(first)} – {dateL(last)}</div>
@@ -339,13 +341,13 @@ export function Sheet({ s, lang }: { s: SlipData; lang: Lang }) {
       </table>
 
       {/* Net */}
-      <div className="mt-4 flex items-center justify-between border-2 border-black px-4 py-3">
+      <div className="mt-4 flex items-center justify-between border-2 border-black px-4 py-3 text-black">
         <span className="text-base font-bold uppercase tracking-wide">{t.net}</span>
         <span className="text-xl font-bold">{signed(s.netSalary - s.shortfall)}</span>
       </div>
 
       {s.shortfall > 0 && (
-        <div className="mt-2 text-xs font-medium">{t.shortfallNote(inr(s.shortfall))}</div>
+        <div className="mt-2 text-xs font-medium text-black">{t.shortfallNote(inr(s.shortfall))}</div>
       )}
 
       <div className="mt-2 text-xs text-neutral-600">
@@ -353,7 +355,7 @@ export function Sheet({ s, lang }: { s: SlipData; lang: Lang }) {
       </div>
 
       {/* Signatures */}
-      <div className="mt-14 grid grid-cols-2 gap-16 text-center text-xs">
+      <div className="mt-14 grid grid-cols-2 gap-16 text-center text-xs text-black">
         <div className="border-t border-black pt-1">{t.empSign}</div>
         <div className="border-t border-black pt-1">{t.authSign}</div>
       </div>
@@ -377,8 +379,20 @@ export function Payslip({
     <div className="payslip-portal fixed inset-0 z-50 overflow-y-auto bg-black/60 p-4">
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Tamil:wght@400;500;600;700&display=swap');
+
+        /* Force readable colours on the sheet, on screen and in print */
+        .payslip-sheet { color: #000; background: #fff; }
+        .payslip-sheet .brand-print,
+        .payslip-sheet .brand-print * { color: #000; }
+        .payslip-sheet .brand-print .text-neutral-600 { color: #525252; }
+        .payslip-sheet * {
+          -webkit-print-color-adjust: exact;
+          print-color-adjust: exact;
+        }
+
         .payslip-sheet[lang="ta"] { font-family: 'Noto Sans Tamil', 'Latha', 'Nirmala UI', sans-serif; }
         .payslip-sheet[lang="ta"] * { letter-spacing: normal !important; text-transform: none !important; }
+
         @media print {
           body > *:not(.payslip-portal) { display: none !important; }
           .payslip-portal { position: static !important; background: none !important; padding: 0 !important; overflow: visible !important; display: block !important; }
