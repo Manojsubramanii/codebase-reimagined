@@ -16,7 +16,6 @@ import { logoutUser } from "@/services/authService";
 import {
   addDays,
   attendanceDocId,
-  canMarkDate,
   parseISO,
   saveAttendance,
   todayISO,
@@ -438,8 +437,8 @@ function EmployeeRow({
 
 /**
  * The attendance screen shared by HR and the owner.
- * Both can pick any date up to today (never a future date), mark attendance,
- * and come back to today.
+ * Both can pick any date up to today (never a future date), mark attendance
+ * for that date, and come back to today.
  *
  * Only employees who were working on the selected date are listed, so someone
  * who has left no longer appears for today, but can still be marked for any
@@ -574,7 +573,8 @@ export function AttendanceBoard({
   const draftCount = Object.keys(draft).length;
 
   const mark = (id: string, status: Status) => {
-    if (!canMarkDate(day, isOwner)) return;
+    // HR and the owner can mark today or any earlier date, never a future date.
+    if (day > today) return;
     const saved = recordByEmp.get(id)?.status;
     setDraft((prev) => {
       const next = { ...prev };

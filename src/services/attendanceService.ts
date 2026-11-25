@@ -117,10 +117,12 @@ export const addDays = (iso: string, n: number) => {
 // Marking attendance (shared by HR and the owner)
 // ---------------------------------------------------------------------------
 
-/** HR can mark today only. The owner can mark any date up to today. */
-export function canMarkDate(date: string, isOwner: boolean) {
-  const today = todayISO();
-  return date <= today && (isOwner || date === today);
+/**
+ * HR and the owner can both mark today or any earlier date, never a future date.
+ * isOwner is kept so existing calls keep working; it no longer changes the result.
+ */
+export function canMarkDate(date: string, _isOwner: boolean) {
+  return date <= todayISO();
 }
 
 /** One document per employee per day, so saving the same day again just updates it. */
@@ -139,7 +141,7 @@ export async function saveAttendance(
   opts: { isOwner: boolean },
 ): Promise<void> {
   if (entries.some((e) => !canMarkDate(e.date, opts.isOwner))) {
-    throw new Error("Only the owner can mark attendance for earlier dates.");
+    throw new Error("Attendance cannot be marked for a future date.");
   }
   // Firestore allows 500 writes per batch
   for (let i = 0; i < entries.length; i += 400) {

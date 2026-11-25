@@ -15,7 +15,7 @@ export const Route = createFileRoute("/hr")({
   component: HrAttendancePage,
 });
 
-// HR page: today's attendance only
+// HR page: mark attendance for today or any past day (never a future day)
 function HrAttendancePage() {
   return <AttendanceBoard isOwner={false} badge="HR" />;
 }
