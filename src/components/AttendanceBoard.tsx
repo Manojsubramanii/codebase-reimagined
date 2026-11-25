@@ -32,8 +32,6 @@ import { auth, db } from "@/lib/firebase";
 /* Text (Tamil by default, English available)                        */
 /* ------------------------------------------------------------------ */
 
-/* Language (Tamil by default, English available) */
-
 type Lang = "ta" | "en";
 const LANG_KEY = "lang";
 
@@ -63,6 +61,7 @@ const en = {
   nextDay: "Next day",
   today: "Today",
   yesterday: "Yesterday",
+  backToToday: "Back to today",
   earlierWarning:
     "You are marking attendance for an earlier date. Changes are saved against that date.",
   discardConfirm: "You have unsaved changes for this date. Discard them and change the date?",
@@ -121,6 +120,7 @@ const ta: Dict = {
   nextDay: "அடுத்த நாள்",
   today: "இன்று",
   yesterday: "நேற்று",
+  backToToday: "இன்றைக்குத் திரும்பு",
   earlierWarning:
     "நீங்கள் முந்தைய தேதிக்கு வருகை பதிவு செய்கிறீர்கள். மாற்றங்கள் அந்தத் தேதிக்கே சேமிக்கப்படும்.",
   discardConfirm:
@@ -438,8 +438,8 @@ function EmployeeRow({
 
 /**
  * The attendance screen shared by HR and the owner.
- *   isOwner = false  ->  today only (the HR page)
- *   isOwner = true   ->  any date up to today (the owner page)
+ * Both can pick any date up to today (never a future date), mark attendance,
+ * and come back to today.
  *
  * Only employees who were working on the selected date are listed, so someone
  * who has left no longer appears for today, but can still be marked for any
@@ -473,8 +473,9 @@ export function AttendanceBoard({
     }
   };
 
+  // The date on screen. HR and the owner can both change it.
   const [viewDate, setViewDate] = useState(today);
-  const day = isOwner ? viewDate : today;
+  const day = viewDate;
 
   const dateLabel = useMemo(() => formatDate(day, lang), [day, lang]);
 
@@ -584,10 +585,10 @@ export function AttendanceBoard({
     });
   };
 
-  // Owner only: switch to another date
+  // Switch to another date (HR and owner). Future dates are not allowed.
   const goToDate = (next: string) => {
     const target = next > today ? today : next;
-    if (!isOwner || target === day) return;
+    if (target === day) return;
     if (draftCount > 0 && !window.confirm(t.discardConfirm)) {
       return;
     }
@@ -747,55 +748,60 @@ export function AttendanceBoard({
       <div className={embedded ? "max-w-3xl" : "mx-auto max-w-3xl px-4 pt-6"}>
         {header}
 
-        {/* Owner only: choose any date */}
-        {isOwner && (
-          <div className="mt-5 rounded-xl border border-[#E8DCC8] bg-[#FFFBF5] p-3">
-            <p className="mb-2 flex items-center gap-2 text-xs font-semibold text-[#8A7A63]">
-              <CalendarDays className="size-4 shrink-0" />
-              {t.chooseDate}
-            </p>
-            <div className="flex flex-wrap items-center gap-2">
+        {/* Choose any date (HR and owner) */}
+        <div className="mt-5 rounded-xl border border-[#E8DCC8] bg-[#FFFBF5] p-3">
+          <p className="mb-2 flex items-center gap-2 text-xs font-semibold text-[#8A7A63]">
+            <CalendarDays className="size-4 shrink-0" />
+            {t.chooseDate}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              aria-label={t.prevDay}
+              className={navBtn}
+              onClick={() => goToDate(addDays(day, -1))}
+            >
+              <ChevronLeft className="size-4" />
+            </button>
+            <input
+              type="date"
+              value={day}
+              max={today}
+              onChange={(e) => e.target.value && goToDate(e.target.value)}
+              className="h-9 rounded-lg border border-[#E3D5BE] bg-white px-2 text-sm outline-none focus:border-[#C2A181]"
+            />
+            <button
+              type="button"
+              aria-label={t.nextDay}
+              className={navBtn}
+              disabled={day >= today}
+              onClick={() => goToDate(addDays(day, 1))}
+            >
+              <ChevronRight className="size-4" />
+            </button>
+            <button type="button" className={chip} onClick={() => goToDate(today)}>
+              {t.today}
+            </button>
+            <button type="button" className={chip} onClick={() => goToDate(addDays(today, -1))}>
+              {t.yesterday}
+            </button>
+          </div>
+          {day < today && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+              <span>{t.earlierWarning}</span>
               <button
                 type="button"
-                aria-label={t.prevDay}
-                className={navBtn}
-                onClick={() => goToDate(addDays(day, -1))}
+                onClick={() => goToDate(today)}
+                className="rounded-md border border-amber-300 bg-white px-2 py-1 font-semibold text-amber-800 hover:bg-amber-100"
               >
-                <ChevronLeft className="size-4" />
-              </button>
-              <input
-                type="date"
-                value={day}
-                max={today}
-                onChange={(e) => e.target.value && goToDate(e.target.value)}
-                className="h-9 rounded-lg border border-[#E3D5BE] bg-white px-2 text-sm outline-none focus:border-[#C2A181]"
-              />
-              <button
-                type="button"
-                aria-label={t.nextDay}
-                className={navBtn}
-                disabled={day >= today}
-                onClick={() => goToDate(addDays(day, 1))}
-              >
-                <ChevronRight className="size-4" />
-              </button>
-              <button type="button" className={chip} onClick={() => goToDate(today)}>
-                {t.today}
-              </button>
-              <button type="button" className={chip} onClick={() => goToDate(addDays(today, -1))}>
-                {t.yesterday}
+                {t.backToToday}
               </button>
             </div>
-            {day < today && (
-              <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
-                {t.earlierWarning}
-              </p>
-            )}
-            {!loading && hiddenCount > 0 && (
-              <p className="mt-3 text-xs text-[#8A7A63]">{t.hiddenNote(hiddenCount)}</p>
-            )}
-          </div>
-        )}
+          )}
+          {!loading && hiddenCount > 0 && (
+            <p className="mt-3 text-xs text-[#8A7A63]">{t.hiddenNote(hiddenCount)}</p>
+          )}
+        </div>
 
         {/* Summary */}
         <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">

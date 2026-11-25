@@ -1,8 +1,15 @@
 import { useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import {
+  browserLocalPersistence,
+  browserSessionPersistence,
+  setPersistence,
+} from "firebase/auth";
 import { loginUser } from "@/services/authService";
 import logo from "@/assets/Group-3.png";
 import { startSession } from "@/lib/db";
+// @ts-ignore -- the JavaScript Firebase module has no declaration file.
+import { auth } from "@/lib/firebase";
 
 export const Route = createFileRoute("/login")({
   component: LoginPage,
@@ -14,12 +21,24 @@ const roleRoutes = {
   manager: "/manager",
 } as const;
 
+const REMEMBER_EMAIL_KEY = "maayon_remembered_email";
+
+function readSavedEmail(): string {
+  try {
+    return localStorage.getItem(REMEMBER_EMAIL_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
 function LoginPage() {
   const navigate = useNavigate();
 
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(readSavedEmail);
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  // Ticked by default. If an email was saved before, it was ticked then too.
+  const [rememberMe, setRememberMe] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -29,10 +48,30 @@ function LoginPage() {
     setLoading(true);
 
     try {
+      // Ticked: stay signed in after the browser is closed.
+      // Not ticked: sign out when the browser tab/window is closed.
+      // This must run before the sign-in.
+      try {
+        await setPersistence(
+          auth,
+          rememberMe ? browserLocalPersistence : browserSessionPersistence,
+        );
+      } catch (persistErr) {
+        console.warn("could not set persistence:", persistErr);
+      }
+
       const user = await loginUser(email, password);
 
+      // Remember only the email (never the password)
+      try {
+        if (rememberMe) localStorage.setItem(REMEMBER_EMAIL_KEY, email);
+        else localStorage.removeItem(REMEMBER_EMAIL_KEY);
+      } catch {
+        /* storage not available */
+      }
+
       // Save the session so the dashboard's route guard recognises the user
-      startSession(user);
+      startSession(user, rememberMe);
 
       const target = roleRoutes[user.role];
       if (!target) {
@@ -96,11 +135,14 @@ function LoginPage() {
 
         <form onSubmit={handleLogin} className="space-y-5">
           <div>
-            <label className="mb-2 block text-sm font-medium">
+            <label htmlFor="email" className="mb-2 block text-sm font-medium">
               Email Address
             </label>
             <input
+              id="email"
+              name="email"
               type="email"
+              autoComplete="username"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="Enter your email"
@@ -110,13 +152,16 @@ function LoginPage() {
           </div>
 
           <div>
-            <label className="mb-2 block text-sm font-medium">
+            <label htmlFor="password" className="mb-2 block text-sm font-medium">
               Password
             </label>
 
             <div className="relative">
               <input
+                id="password"
+                name="password"
                 type={showPassword ? "text" : "password"}
+                autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Enter your password"
@@ -133,6 +178,16 @@ function LoginPage() {
               </button>
             </div>
           </div>
+
+          <label className="flex cursor-pointer items-center gap-2 text-sm text-foreground">
+            <input
+              type="checkbox"
+              checked={rememberMe}
+              onChange={(e) => setRememberMe(e.target.checked)}
+              className="size-4 rounded border-input accent-[var(--primary,#510A06)]"
+            />
+            Remember me
+          </label>
 
           {error && (
             <div className="rounded-lg bg-danger-soft p-3 text-sm text-destructive">

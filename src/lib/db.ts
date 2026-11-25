@@ -85,9 +85,11 @@ async function hash(password: string, salt: string) {
   return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+// The session lives in localStorage when "Remember me" is ticked (survives closing
+// the browser) and in sessionStorage when it is not (gone when the tab closes).
 export function getSession(): string | null {
   if (typeof window === "undefined") return null;
-  return localStorage.getItem(SESSION_KEY);
+  return sessionStorage.getItem(SESSION_KEY) ?? localStorage.getItem(SESSION_KEY);
 }
 export function currentUser() {
   const id = getSession();
@@ -123,17 +125,23 @@ export async function signIn(email: string, password: string) {
 
 export function signOut() {
   localStorage.removeItem(SESSION_KEY);
+  sessionStorage.removeItem(SESSION_KEY);
   listeners.forEach((l) => l());
 }
 
 // Called after a successful Firebase login so the app's route guard
 // (currentUser) recognises the user.
-export function startSession(profile: {
-  uid: string;
-  name: string;
-  email: string | null;
-  role: string;
-}) {
+// remember = true  -> stay signed in after the browser is closed
+// remember = false -> signed out when the tab/window is closed
+export function startSession(
+  profile: {
+    uid: string;
+    name: string;
+    email: string | null;
+    role: string;
+  },
+  remember = true,
+) {
   mutate((d) => {
     const email = (profile.email ?? "").toLowerCase();
     const existing = d.users.find((u) => u.id === profile.uid);
@@ -156,7 +164,10 @@ export function startSession(profile: {
     d.userRoles.push({ id: uid(), userId: profile.uid, role: profile.role as Role });
   });
 
-  localStorage.setItem(SESSION_KEY, profile.uid);
+  const keep = remember ? localStorage : sessionStorage;
+  const drop = remember ? sessionStorage : localStorage;
+  keep.setItem(SESSION_KEY, profile.uid);
+  drop.removeItem(SESSION_KEY);
   listeners.forEach((l) => l());
 }
 
