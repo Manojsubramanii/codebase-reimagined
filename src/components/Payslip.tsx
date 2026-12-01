@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import logo from "@/assets/Group-3.png";
 import "@fontsource/manrope/600.css";
@@ -107,9 +108,17 @@ export function prepareLogo(): Promise<string> {
 // amount in `shortfall`, so the real net is netSalary - shortfall.
 const signed = (n: number) => (n < 0 ? `-${inr(Math.abs(n))}` : inr(n));
 
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+/* ------------------------------------------------------------------ */
+/* Labels (English / Tamil)                                            */
+/* ------------------------------------------------------------------ */
+
 type Dict = {
   tagline: string;
   payslip: string;
+  weekly: string;
+  weekLabel: (n: number) => string;
   generated: string;
   employee: string;
   phone: string;
@@ -125,6 +134,8 @@ type Dict = {
   half: string;
   advances: string;
   noAdvances: string;
+  receivedSoFar: string;
+  noReceived: string;
   emergency: string;
   noEmergency: string;
   emergencyLine: (total: string, given: string, bal: string) => string;
@@ -133,6 +144,8 @@ type Dict = {
   carryDetail: string;
   shortfallNote: (amt: string) => string;
   net: string;
+  weekTotal: string;
+  weekNote: (from: string, to: string) => string;
   status: string;
   paidOn: (d: string) => string;
   pending: string;
@@ -144,21 +157,15 @@ type Dict = {
   slipMany: (n: number) => string;
   print: string;
   close: string;
-  // weekly payslip
-  weekly: string;
-  weekLabel: (n: number) => string;
-  receivedEarlier: string;
-  paidThisWeek: string;
-  totalReceived: string;
-  receivedThisWeek: string;
-  noReceived: string;
-  weekTotal: string;
+  language: string;
 };
 
 const T: Record<Lang, Dict> = {
   en: {
     tagline: "People & Pay Management",
     payslip: "Payslip",
+    weekly: "Weekly Payslip",
+    weekLabel: (n) => `Week ${n}`,
     generated: "Generated",
     employee: "Employee",
     phone: "Phone",
@@ -168,12 +175,14 @@ const T: Record<Lang, Dict> = {
     amount: "Amount",
     baseMonthly: "Base monthly salary",
     partMonth: (d, n) => `Salary for ${d} of ${n} days`,
-    pf: "Provident Fund (PF)",
+    pf: "Deduction",
     leave: (f, h) => `Leave (${f} full day, ${h} half day)`,
     full: "Full",
     half: "Half",
     advances: "Advances taken (previous amount)",
     noAdvances: "No advances taken",
+    receivedSoFar: "Amount received so far",
+    noReceived: "No amount received yet",
     emergency: "Emergency repayment",
     noEmergency: "No emergency repayment this month",
     emergencyLine: (total, given, bal) =>
@@ -183,6 +192,8 @@ const T: Record<Lang, Dict> = {
     carryDetail: "Balance not covered by last month's salary",
     shortfallNote: (amt) => `Shortfall of ${amt} will be deducted from next month's salary`,
     net: "Net salary",
+    weekTotal: "Total reduction",
+    weekNote: (from, to) => `Includes amounts received from ${from} to ${to}`,
     status: "Status",
     paidOn: (d) => `Paid on ${d}`,
     pending: "Saved · payment pending",
@@ -194,18 +205,13 @@ const T: Record<Lang, Dict> = {
     slipMany: (n) => `${n} payslips`,
     print: "Print",
     close: "Close",
-    weekly: "Weekly Payslip",
-    weekLabel: (n) => `Week ${n}`,
-    receivedEarlier: "Already received",
-    paidThisWeek: "Paid this week",
-    totalReceived: "Total received so far",
-    receivedThisWeek: "Amount received this week",
-    noReceived: "No amount received this week",
-    weekTotal: "Total",
+    language: "Language",
   },
   ta: {
     tagline: "பணியாளர் & சம்பள மேலாண்மை",
     payslip: "சம்பளச் சீட்டு",
+    weekly: "வாரச் சம்பளச் சீட்டு",
+    weekLabel: (n) => `வாரம் ${n}`,
     generated: "உருவாக்கிய தேதி",
     employee: "பணியாளர்",
     phone: "தொலைபேசி",
@@ -215,12 +221,14 @@ const T: Record<Lang, Dict> = {
     amount: "தொகை",
     baseMonthly: "அடிப்படை மாத சம்பளம்",
     partMonth: (d, n) => `${n} நாட்களில் ${d} நாட்களுக்கான சம்பளம்`,
-    pf: "பிடித்தம்(PF)",
+    pf: "பிடித்தம்",
     leave: (f, h) => `விடுப்பு (${f} முழு நாள், ${h} அரை நாள்)`,
     full: "முழு",
     half: "அரை",
     advances: "பெற்ற முன்பணம் (முந்தைய தொகை)",
     noAdvances: "முன்பணம் எதுவும் பெறவில்லை",
+    receivedSoFar: "இதுவரை பெற்ற தொகை",
+    noReceived: "இதுவரை எந்தத் தொகையும் பெறவில்லை",
     emergency: "அவசரக் கடன் திருப்பம்",
     noEmergency: "இந்த மாதம் அவசரக் கடன் திருப்பம் இல்லை",
     emergencyLine: (total, given, bal) =>
@@ -230,6 +238,8 @@ const T: Record<Lang, Dict> = {
     carryDetail: "கடந்த மாத சம்பளத்தில் ஈடுசெய்ய முடியாத தொகை",
     shortfallNote: (amt) => `${amt} பற்றாக்குறை அடுத்த மாத சம்பளத்தில் பிடிக்கப்படும்`,
     net: "நிகர சம்பளம்",
+    weekTotal: "மொத்தக் குறைப்பு",
+    weekNote: (from, to) => `${from} முதல் ${to} வரை பெற்ற தொகைகள் இதில் அடங்கும்`,
     status: "நிலை",
     paidOn: (d) => `${d} அன்று வழங்கப்பட்டது`,
     pending: "சேமிக்கப்பட்டது · பணம் வழங்க வேண்டும்",
@@ -241,32 +251,27 @@ const T: Record<Lang, Dict> = {
     slipMany: (n) => `${n} சம்பளச் சீட்டுகள்`,
     print: "அச்சிடு",
     close: "மூடு",
-    weekly: "வாரச் சம்பளச் சீட்டு",
-    weekLabel: (n) => `வாரம் ${n}`,
-    receivedEarlier: "ஏற்கனவே பெற்றது",
-    paidThisWeek: "இந்த வாரம் வழங்கப்பட்டது",
-    totalReceived: "இதுவரை பெற்ற மொத்தத் தொகை",
-    receivedThisWeek: "இந்த வாரம் பெற்ற தொகை",
-    noReceived: "இந்த வாரம் எதுவும் பெறவில்லை",
-    weekTotal: "மொத்தம்",
+    language: "மொழி",
   },
 };
 
-export function Sheet({ s, lang }: { s: SlipData; lang: Lang }) {
-  const t = T[lang];
-  const first = `${s.month}-01`;
-  const last = `${s.month}-${String(s.monthDays).padStart(2, "0")}`;
+/* ------------------------------------------------------------------ */
+/* Date and month formatting in the chosen language                    */
+/* ------------------------------------------------------------------ */
 
-  // Dates and month names follow the chosen language
-  const dateL = (iso: string | null | undefined) => {
+function formatters(lang: Lang) {
+  const toDate = (iso: string) => new Date(`${iso.slice(0, 10)}T00:00:00`);
+
+  const date = (iso: string | null | undefined) => {
     if (!iso) return "—";
     if (lang === "en") return fmtDate(iso);
-    const d = new Date(`${iso.slice(0, 10)}T00:00:00`);
+    const d = toDate(iso);
     return Number.isNaN(d.getTime())
       ? fmtDate(iso)
       : d.toLocaleDateString("ta-IN", { day: "2-digit", month: "short", year: "numeric" });
   };
-  const monthL = (ym: string) => {
+
+  const month = (ym: string) => {
     if (lang === "en") return fmtMonth(ym);
     const d = new Date(`${ym}-01T00:00:00`);
     return Number.isNaN(d.getTime())
@@ -274,356 +279,395 @@ export function Sheet({ s, lang }: { s: SlipData; lang: Lang }) {
       : d.toLocaleDateString("ta-IN", { month: "long", year: "numeric" });
   };
 
-  const statusText =
-    s.status === "paid" ? t.paidOn(dateL(s.paidOn)) : s.status === "published" ? t.pending : t.preview;
+  return { date, month };
+}
 
+type Fmt = ReturnType<typeof formatters>;
+
+/* ------------------------------------------------------------------ */
+/* Shared building blocks: both slips are made from these, so the      */
+/* monthly and weekly payslips always look exactly the same.           */
+/* ------------------------------------------------------------------ */
+
+function SheetFrame({ lang, children }: { lang: Lang; children: ReactNode }) {
   return (
     <article
       lang={lang === "ta" ? "ta" : "en"}
       className="payslip-sheet mx-auto mb-4 max-w-[800px] bg-white p-8 text-[13px] text-black shadow-lg"
     >
-      {/* Header */}
-      <div className="flex items-start justify-between border-b-2 border-black pb-3">
-        <div className="brand-print">
-          <div className="flex items-center gap-3">
-            <img
-              src={blackLogo ?? logo}
-              alt="Maayon Groups"
-              className="h-12 w-auto shrink-0 object-contain"
-            />
-            <div className="leading-tight">
-              <div
-                className="text-xl font-bold text-black"
-                style={{ fontFamily: "'El Messiri', serif" }}
-              >
-                Maayon Groups
-              </div>
-              <div
-                className="text-xs font-semibold text-black"
-                style={{ fontFamily: "'Manrope', sans-serif" }}
-              >
-                Krishna Traders
-              </div>
-            </div>
-          </div>
-          <div className="mt-1 text-xs text-neutral-600">{t.tagline}</div>
-        </div>
-        <div className="text-right text-black">
-          <div className="text-lg font-bold uppercase tracking-wide">{t.payslip}</div>
-          <div className="font-medium">{monthL(s.month)}</div>
-          <div className="text-xs text-neutral-600">
-            {t.generated} {dateL(todayISO())}
-          </div>
-        </div>
-      </div>
-
-      {/* Employee: name, phone and pay period stacked on the left */}
-      <div className="mt-4 flex flex-col items-start gap-1 text-black">
-        <div><span className="text-neutral-600">{t.employee}: </span><b>{s.name}</b></div>
-        <div><span className="text-neutral-600">{t.phone}: </span>{s.phone || "—"}</div>
-        <div><span className="text-neutral-600">{t.payPeriod}: </span>{dateL(first)} – {dateL(last)}</div>
-      </div>
-
-      {/* Earnings */}
-      <table className="mt-5 w-full border-collapse">
-        <thead style={{ backgroundColor: "#f5f5f5", color: "#000" }}>
-          <tr>
-            <th className={th} style={thStyle}>{t.earnings}</th>
-            <th className={`${th} text-right`} style={thStyle}>{t.amount}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td className={td}>{t.baseMonthly}</td>
-            <td className={`${td} text-right font-semibold`}>{inr(s.baseSalary)}</td>
-          </tr>
-          {/* Only for a part month, where the payable amount differs from the base salary */}
-          {s.eligibleDays !== s.monthDays && (
-            <tr>
-              <td className={td}>{t.partMonth(s.eligibleDays, s.monthDays)}</td>
-              <td className={`${td} text-right font-semibold`}>{inr(s.eligibleBase)}</td>
-            </tr>
-          )}
-        </tbody>
-      </table>
-
-      {/* Reduction (deductions) */}
-      <table className="mt-4 w-full border-collapse">
-        <thead style={{ backgroundColor: "#f5f5f5", color: "#000" }}>
-          <tr>
-            <th className={th} style={thStyle}>{t.deductions}</th>
-            <th className={`${th} text-right`} style={thStyle}>{t.amount}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td className={td}>{t.pf}</td>
-            <td className={`${td} text-right`}>− {inr(s.pf)}</td>
-          </tr>
-
-          <tr>
-            <td className={td}>{t.leave(s.fullLeave, s.halfLeave)}</td>
-            <td className={`${td} text-right`}>− {inr(s.leaveDeduction)}</td>
-          </tr>
-          {s.leaveLines.length > 0 && (
-            <tr>
-              <td colSpan={2} className={detail}>
-                {s.leaveLines
-                  .map((l) => `${dateL(l.date)} (${l.kind === "full" ? t.full : t.half})`)
-                  .join(" · ")}
-              </td>
-            </tr>
-          )}
-
-          <tr>
-            <td className={td}>{t.advances}</td>
-            <td className={`${td} text-right`}>− {inr(s.previousDeduction)}</td>
-          </tr>
-          {s.advanceLines.length === 0 ? (
-            <tr>
-              <td colSpan={2} className={detail}>{t.noAdvances}</td>
-            </tr>
-          ) : (
-            s.advanceLines.map((l) => (
-              <tr key={l.id}>
-                <td className={detail}>
-                  {dateL(l.date)}
-                  {l.note ? ` · ${l.note}` : ""}
-                </td>
-                <td className={`${detail} text-right`}>{inr(l.amount)}</td>
-              </tr>
-            ))
-          )}
-
-          <tr>
-            <td className={td}>{t.emergency}</td>
-            <td className={`${td} text-right`}>− {inr(s.emergencyDeduction)}</td>
-          </tr>
-          {s.emergencyLines.length === 0 ? (
-            <tr>
-              <td colSpan={2} className={detail}>{t.noEmergency}</td>
-            </tr>
-          ) : (
-            s.emergencyLines.map((l) => (
-              <tr key={l.advanceId}>
-                <td className={detail}>{t.emergencyLine(inr(l.total), dateL(l.givenOn), inr(l.balanceAfter))}</td>
-                <td className={`${detail} text-right`}>{l.paused ? t.paused : inr(l.amount)}</td>
-              </tr>
-            ))
-          )}
-
-          {s.carryIn > 0 && (
-            <>
-              <tr>
-                <td className={td}>{t.carry}</td>
-                <td className={`${td} text-right`}>− {inr(s.carryIn)}</td>
-              </tr>
-              <tr>
-                <td colSpan={2} className={detail}>{t.carryDetail}</td>
-              </tr>
-            </>
-          )}
-        </tbody>
-      </table>
-
-      {/* Net */}
-      <div className="mt-4 flex items-center justify-between border-2 border-black px-4 py-3 text-black">
-        <span className="text-base font-bold uppercase tracking-wide">{t.net}</span>
-        <span className="text-xl font-bold">{signed(s.netSalary - s.shortfall)}</span>
-      </div>
-
-      {s.shortfall > 0 && (
-        <div className="mt-2 text-xs font-medium text-black">{t.shortfallNote(inr(s.shortfall))}</div>
-      )}
-
-      <div className="mt-2 text-xs text-neutral-600">
-        {t.status}: {statusText}
-      </div>
-
-      {/* Signatures */}
-      <div className="mt-14 grid grid-cols-2 gap-16 text-center text-xs text-black">
-        <div className="border-t border-black pt-1">{t.empSign}</div>
-        <div className="border-t border-black pt-1">{t.authSign}</div>
-      </div>
-
-      <div className="mt-6 text-center text-[10px] text-neutral-500">{t.system}</div>
+      {children}
     </article>
   );
 }
 
-/** Weekly payslip: shows only what was given for the week (PF cut in week 1), never the monthly salary. */
-export function WeeklySheet({ s, lang }: { s: WeeklySlipData; lang: Lang }) {
-  const t = T[lang];
-  const pad = (n: number) => String(n).padStart(2, "0");
-
-  const dateL = (iso: string) => {
-    if (lang === "en") return fmtDate(iso);
-    const d = new Date(`${iso}T00:00:00`);
-    return Number.isNaN(d.getTime())
-      ? fmtDate(iso)
-      : d.toLocaleDateString("ta-IN", { day: "2-digit", month: "short", year: "numeric" });
-  };
-  const monthL = (ym: string) => {
-    if (lang === "en") return fmtMonth(ym);
-    const d = new Date(`${ym}-01T00:00:00`);
-    return Number.isNaN(d.getTime())
-      ? fmtMonth(ym)
-      : d.toLocaleDateString("ta-IN", { month: "long", year: "numeric" });
-  };
-
+function SheetHeader({
+  t,
+  title,
+  subtitle,
+  generated,
+}: {
+  t: Dict;
+  title: string;
+  subtitle: string;
+  generated: string;
+}) {
   return (
-    <article
-      lang={lang === "ta" ? "ta" : "en"}
-      className="payslip-sheet mx-auto mb-4 max-w-[800px] bg-white p-8 text-[13px] text-black shadow-lg"
-    >
-      {/* Header */}
-      <div className="flex items-start justify-between border-b-2 border-black pb-3">
-        <div className="brand-print">
-          <div className="flex items-center gap-3">
-            <img
-              src={blackLogo ?? logo}
-              alt="Maayon Groups"
-              className="h-12 w-auto shrink-0 object-contain"
-            />
-            <div className="leading-tight">
-              <div
-                className="text-xl font-bold text-black"
-                style={{ fontFamily: "'El Messiri', serif" }}
-              >
-                Maayon Groups
-              </div>
-              <div
-                className="text-xs font-semibold text-black"
-                style={{ fontFamily: "'Manrope', sans-serif" }}
-              >
-                Krishna Traders
-              </div>
+    <div className="flex items-start justify-between border-b-2 border-black pb-3">
+      <div className="brand-print">
+        <div className="flex items-center gap-3">
+          <img src={blackLogo ?? logo} alt="Maayon Groups" className="h-12 w-auto shrink-0 object-contain" />
+          <div className="leading-tight">
+            <div className="text-xl font-bold text-black" style={{ fontFamily: "'El Messiri', serif" }}>
+              Maayon Groups
+            </div>
+            <div className="text-xs font-semibold text-black" style={{ fontFamily: "'Manrope', sans-serif" }}>
+              Krishna Traders
             </div>
           </div>
-          <div className="mt-1 text-xs text-neutral-600">{t.tagline}</div>
         </div>
-        <div className="text-right text-black">
-          <div className="text-lg font-bold uppercase tracking-wide">{t.weekly}</div>
-          <div className="font-medium">
-            {t.weekLabel(s.week)} · {monthL(s.month)}
-          </div>
-          <div className="text-xs text-neutral-600">
-            {t.generated} {dateL(todayISO())}
-          </div>
+        <div className="mt-1 text-xs text-neutral-600">{t.tagline}</div>
+      </div>
+      <div className="text-right text-black">
+        <div className="text-lg font-bold uppercase tracking-wide">{title}</div>
+        <div className="font-medium">{subtitle}</div>
+        <div className="text-xs text-neutral-600">
+          {t.generated} {generated}
         </div>
       </div>
+    </div>
+  );
+}
 
-      {/* Employee */}
-      <div className="mt-4 flex flex-col items-start gap-1 text-black">
-        <div><span className="text-neutral-600">{t.employee}: </span><b>{s.name}</b></div>
-        <div><span className="text-neutral-600">{t.phone}: </span>{s.phone || "—"}</div>
-        <div>
-          <span className="text-neutral-600">{t.payPeriod}: </span>
-          {dateL(`${s.month}-${pad(s.fromDay)}`)} – {dateL(`${s.month}-${pad(s.toDay)}`)}
-        </div>
+// Name, phone and pay period stacked on the left
+function EmployeeInfo({ t, name, phone, period }: { t: Dict; name: string; phone: string; period: string }) {
+  return (
+    <div className="mt-4 flex flex-col items-start gap-1 text-black">
+      <div>
+        <span className="text-neutral-600">{t.employee}: </span>
+        <b>{name}</b>
       </div>
-
-      {/* Reduction (same layout as the monthly slip) */}
-      <table className="mt-5 w-full border-collapse">
-        <thead style={{ backgroundColor: "#f5f5f5", color: "#000" }}>
-          <tr>
-            <th className={th} style={thStyle}>{t.deductions}</th>
-            <th className={`${th} text-right`} style={thStyle}>{t.amount}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td className={td}>{t.pf}</td>
-            <td className={`${td} text-right`}>− {inr(s.pf)}</td>
-          </tr>
-
-          <tr>
-            <td className={td}>{t.leave(s.fullLeave, s.halfLeave)}</td>
-            <td className={`${td} text-right`}>− {inr(s.leaveDeduction)}</td>
-          </tr>
-          {s.leaveLines.length > 0 && (
-            <tr>
-              <td colSpan={2} className={detail}>
-                {s.leaveLines
-                  .map((l) => `${dateL(l.date)} (${l.kind === "full" ? t.full : t.half})`)
-                  .join(" · ")}
-              </td>
-            </tr>
-          )}
-
-          <tr>
-            <td className={td}>{t.receivedThisWeek}</td>
-            <td className={`${td} text-right`}>− {inr(s.gotTotal)}</td>
-          </tr>
-          {s.gotLines.length === 0 ? (
-            <tr>
-              <td colSpan={2} className={detail}>{t.noReceived}</td>
-            </tr>
-          ) : (
-            s.gotLines.map((l) => (
-              <tr key={l.id}>
-                <td className={detail}>
-                  {dateL(l.date)}
-                  {l.note ? ` · ${l.note}` : ""}
-                </td>
-                <td className={`${detail} text-right`}>{inr(l.amount)}</td>
-              </tr>
-            ))
-          )}
-
-          <tr>
-            <td className={td}>{t.emergency}</td>
-            <td className={`${td} text-right`}>− {inr(s.emergencyDeduction)}</td>
-          </tr>
-          {s.emergencyLines.length === 0 ? (
-            <tr>
-              <td colSpan={2} className={detail}>{t.noEmergency}</td>
-            </tr>
-          ) : (
-            s.emergencyLines.map((l) => (
-              <tr key={l.advanceId}>
-                <td className={detail}>{t.emergencyLine(inr(l.total), dateL(l.givenOn), inr(l.balanceAfter))}</td>
-                <td className={`${detail} text-right`}>{l.paused ? t.paused : inr(l.amount)}</td>
-              </tr>
-            ))
-          )}
-        </tbody>
-      </table>
-
-      {/* Paid this week */}
-      <div className="mt-4 flex items-center justify-between border-2 border-black px-4 py-3 text-black">
-        <span className="text-base font-bold uppercase tracking-wide">{t.weekTotal}</span>
-        <span className="text-xl font-bold">− {inr(s.total)}</span>
+      <div>
+        <span className="text-neutral-600">{t.phone}: </span>
+        {phone || "—"}
       </div>
+      <div>
+        <span className="text-neutral-600">{t.payPeriod}: </span>
+        {period}
+      </div>
+    </div>
+  );
+}
 
-      {/* Signatures */}
+function AmountTable({
+  heading,
+  amountLabel,
+  className = "mt-4",
+  children,
+}: {
+  heading: string;
+  amountLabel: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <table className={`${className} w-full border-collapse`}>
+      <thead style={{ backgroundColor: "#f5f5f5", color: "#000" }}>
+        <tr>
+          <th className={th} style={thStyle}>
+            {heading}
+          </th>
+          <th className={`${th} text-right`} style={thStyle}>
+            {amountLabel}
+          </th>
+        </tr>
+      </thead>
+      <tbody>{children}</tbody>
+    </table>
+  );
+}
+
+// A main line in a table, e.g. "Leave ... − ₹500"
+function MainRow({
+  label,
+  amount,
+  minus = false,
+  bold = false,
+}: {
+  label: string;
+  amount: string;
+  minus?: boolean;
+  bold?: boolean;
+}) {
+  return (
+    <tr>
+      <td className={td}>{label}</td>
+      <td className={`${td} text-right${bold ? " font-semibold" : ""}`}>{minus ? `− ${amount}` : amount}</td>
+    </tr>
+  );
+}
+
+// A small grey line under a main line, spanning the full width
+function NoteRow({ children }: { children: ReactNode }) {
+  return (
+    <tr>
+      <td colSpan={2} className={detail}>
+        {children}
+      </td>
+    </tr>
+  );
+}
+
+// A small grey line under a main line, with its own amount on the right
+function DetailRow({ label, amount }: { label: string; amount: string }) {
+  return (
+    <tr>
+      <td className={detail}>{label}</td>
+      <td className={`${detail} text-right`}>{amount}</td>
+    </tr>
+  );
+}
+
+function LeaveRows({
+  t,
+  f,
+  full,
+  half,
+  amount,
+  lines,
+}: {
+  t: Dict;
+  f: Fmt;
+  full: number;
+  half: number;
+  amount: number;
+  lines: LeaveLine[];
+}) {
+  return (
+    <>
+      <MainRow label={t.leave(full, half)} amount={inr(amount)} minus />
+      {lines.length > 0 && (
+        <NoteRow>
+          {lines.map((l) => `${f.date(l.date)} (${l.kind === "full" ? t.full : t.half})`).join(" · ")}
+        </NoteRow>
+      )}
+    </>
+  );
+}
+
+// Money given to the employee: advances (monthly) or amount received (weekly)
+function MoneyRows({
+  f,
+  label,
+  empty,
+  total,
+  lines,
+}: {
+  f: Fmt;
+  label: string;
+  empty: string;
+  total: number;
+  lines: AdvanceLine[];
+}) {
+  return (
+    <>
+      <MainRow label={label} amount={inr(total)} minus />
+      {lines.length === 0 ? (
+        <NoteRow>{empty}</NoteRow>
+      ) : (
+        lines.map((l) => (
+          <DetailRow key={l.id} label={`${f.date(l.date)}${l.note ? ` · ${l.note}` : ""}`} amount={inr(l.amount)} />
+        ))
+      )}
+    </>
+  );
+}
+
+function EmergencyRows({ t, f, total, lines }: { t: Dict; f: Fmt; total: number; lines: EmergencyLine[] }) {
+  return (
+    <>
+      <MainRow label={t.emergency} amount={inr(total)} minus />
+      {lines.length === 0 ? (
+        <NoteRow>{t.noEmergency}</NoteRow>
+      ) : (
+        lines.map((l) => (
+          <DetailRow
+            key={l.advanceId}
+            label={t.emergencyLine(inr(l.total), f.date(l.givenOn), inr(l.balanceAfter))}
+            amount={l.paused ? t.paused : inr(l.amount)}
+          />
+        ))
+      )}
+    </>
+  );
+}
+
+// The big boxed line at the bottom (net salary / total reduction)
+function TotalBox({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="mt-4 flex items-center justify-between border-2 border-black px-4 py-3 text-black">
+      <span className="text-base font-bold uppercase tracking-wide">{label}</span>
+      <span className="text-xl font-bold">{value}</span>
+    </div>
+  );
+}
+
+function SheetFooter({ t }: { t: Dict }) {
+  return (
+    <>
       <div className="mt-14 grid grid-cols-2 gap-16 text-center text-xs text-black">
         <div className="border-t border-black pt-1">{t.empSign}</div>
         <div className="border-t border-black pt-1">{t.authSign}</div>
       </div>
-
       <div className="mt-6 text-center text-[10px] text-neutral-500">{t.system}</div>
-    </article>
+    </>
   );
+}
+
+/* ------------------------------------------------------------------ */
+/* Monthly payslip                                                     */
+/* ------------------------------------------------------------------ */
+
+export function Sheet({ s, lang }: { s: SlipData; lang: Lang }) {
+  const t = T[lang];
+  const f = formatters(lang);
+  const first = `${s.month}-01`;
+  const last = `${s.month}-${pad2(s.monthDays)}`;
+
+  const statusText =
+    s.status === "paid" ? t.paidOn(f.date(s.paidOn)) : s.status === "published" ? t.pending : t.preview;
+
+  return (
+    <SheetFrame lang={lang}>
+      <SheetHeader t={t} title={t.payslip} subtitle={f.month(s.month)} generated={f.date(todayISO())} />
+      <EmployeeInfo t={t} name={s.name} phone={s.phone} period={`${f.date(first)} – ${f.date(last)}`} />
+
+      {/* Earnings */}
+      <AmountTable heading={t.earnings} amountLabel={t.amount} className="mt-5">
+        <MainRow label={t.baseMonthly} amount={inr(s.baseSalary)} bold />
+        {/* Only for a part month, where the payable amount differs from the base salary */}
+        {s.eligibleDays !== s.monthDays && (
+          <MainRow label={t.partMonth(s.eligibleDays, s.monthDays)} amount={inr(s.eligibleBase)} bold />
+        )}
+      </AmountTable>
+
+      {/* Reduction */}
+      <AmountTable heading={t.deductions} amountLabel={t.amount}>
+        <MainRow label={t.pf} amount={inr(s.pf)} minus />
+        <LeaveRows t={t} f={f} full={s.fullLeave} half={s.halfLeave} amount={s.leaveDeduction} lines={s.leaveLines} />
+        <MoneyRows
+          f={f}
+          label={t.advances}
+          empty={t.noAdvances}
+          total={s.previousDeduction}
+          lines={s.advanceLines}
+        />
+        <EmergencyRows t={t} f={f} total={s.emergencyDeduction} lines={s.emergencyLines} />
+        {s.carryIn > 0 && (
+          <>
+            <MainRow label={t.carry} amount={inr(s.carryIn)} minus />
+            <NoteRow>{t.carryDetail}</NoteRow>
+          </>
+        )}
+      </AmountTable>
+
+      <TotalBox label={t.net} value={signed(s.netSalary - s.shortfall)} />
+
+      {s.shortfall > 0 && (
+        <div className="mt-2 text-xs font-medium text-black">{t.shortfallNote(inr(s.shortfall))}</div>
+      )}
+      <div className="mt-2 text-xs text-neutral-600">
+        {t.status}: {statusText}
+      </div>
+
+      <SheetFooter t={t} />
+    </SheetFrame>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Weekly payslip: same layout as the monthly one, salary never shown  */
+/* ------------------------------------------------------------------ */
+
+export function WeeklySheet({ s, lang }: { s: WeeklySlipData; lang: Lang }) {
+  const t = T[lang];
+  const f = formatters(lang);
+  const day = (n: number) => f.date(`${s.month}-${pad2(n)}`);
+
+  return (
+    <SheetFrame lang={lang}>
+      <SheetHeader
+        t={t}
+        title={t.weekly}
+        subtitle={`${t.weekLabel(s.week)} · ${f.month(s.month)}`}
+        generated={f.date(todayISO())}
+      />
+      <EmployeeInfo t={t} name={s.name} phone={s.phone} period={`${day(s.fromDay)} – ${day(s.toDay)}`} />
+
+      {/* Reduction */}
+      <AmountTable heading={t.deductions} amountLabel={t.amount} className="mt-5">
+        <MainRow label={t.pf} amount={inr(s.pf)} minus />
+        <LeaveRows t={t} f={f} full={s.fullLeave} half={s.halfLeave} amount={s.leaveDeduction} lines={s.leaveLines} />
+        <MoneyRows f={f} label={t.receivedSoFar} empty={t.noReceived} total={s.gotTotal} lines={s.gotLines} />
+        <EmergencyRows t={t} f={f} total={s.emergencyDeduction} lines={s.emergencyLines} />
+      </AmountTable>
+
+      <TotalBox label={t.weekTotal} value={`− ${inr(s.total)}`} />
+
+      <div className="mt-2 text-xs text-neutral-600">{t.weekNote(day(1), day(s.toDay))}</div>
+
+      <SheetFooter t={t} />
+    </SheetFrame>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Payslip window with its own English / Tamil switch                  */
+/* ------------------------------------------------------------------ */
+
+const LANG_KEY = "payslip-lang";
+
+function savedLang(): Lang | null {
+  try {
+    const v = localStorage.getItem(LANG_KEY);
+    return v === "en" || v === "ta" ? v : null;
+  } catch {
+    return null;
+  }
 }
 
 export function Payslip({
   slips = [],
   weekly = [],
   onClose,
-  lang = "en",
+  lang,
 }: {
   slips?: SlipData[];
   weekly?: WeeklySlipData[];
   onClose: () => void;
   lang?: Lang;
 }) {
-  const t = T[lang];
+  // Start with the language the page asked for, else the last one chosen here, else English
+  const [current, setCurrent] = useState<Lang>(() => lang ?? savedLang() ?? "en");
+  useEffect(() => {
+    if (lang) setCurrent(lang);
+  }, [lang]);
+
+  const choose = (l: Lang) => {
+    setCurrent(l);
+    try {
+      localStorage.setItem(LANG_KEY, l);
+    } catch {
+      /* storage not available: the choice still applies until the window closes */
+    }
+  };
+
+  const t = T[current];
   const count = slips.length + weekly.length;
   const [, setReady] = useState(false);
   useEffect(() => {
     void prepareLogo().then(() => setReady(true));
   }, []);
+
   return createPortal(
     <div className="payslip-portal fixed inset-0 z-50 overflow-y-auto bg-black/60 p-4">
       <style>{`
@@ -652,11 +696,29 @@ export function Payslip({
         }
       `}</style>
 
-      <div className="no-print mx-auto mb-3 flex max-w-[800px] items-center justify-between gap-2">
-        <span className="text-sm font-medium text-white">
-          {count === 1 ? t.slipOne : t.slipMany(count)}
-        </span>
-        <div className="flex gap-2">
+      <div className="no-print mx-auto mb-3 flex max-w-[800px] flex-wrap items-center justify-between gap-2">
+        <span className="text-sm font-medium text-white">{count === 1 ? t.slipOne : t.slipMany(count)}</span>
+        <div className="flex flex-wrap items-center gap-2">
+          {/* English / Tamil switch */}
+          <div
+            role="group"
+            aria-label={t.language}
+            className="flex overflow-hidden rounded-md border border-white/40 bg-white/10"
+          >
+            {(["en", "ta"] as const).map((l) => (
+              <button
+                key={l}
+                type="button"
+                onClick={() => choose(l)}
+                aria-pressed={current === l}
+                className={`px-3 py-1.5 text-sm font-medium transition-colors ${
+                  current === l ? "bg-white text-black" : "text-white hover:bg-white/20"
+                }`}
+              >
+                {l === "en" ? "English" : "தமிழ்"}
+              </button>
+            ))}
+          </div>
           <Button onClick={() => window.print()}>
             <Printer />
             {t.print}
@@ -669,10 +731,10 @@ export function Payslip({
       </div>
 
       {slips.map((s, i) => (
-        <Sheet key={`${s.name}-${i}`} s={s} lang={lang} />
+        <Sheet key={`${s.name}-${i}`} s={s} lang={current} />
       ))}
       {weekly.map((s, i) => (
-        <WeeklySheet key={`w-${s.name}-${s.week}-${i}`} s={s} lang={lang} />
+        <WeeklySheet key={`w-${s.name}-${s.week}-${i}`} s={s} lang={current} />
       ))}
     </div>,
     document.body,
