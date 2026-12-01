@@ -36,6 +36,30 @@ export type SlipData = {
   paidOn: string | null;
 };
 
+// Weekly slip: same layout as the monthly slip, but the salary is never printed.
+// Cumulative: week 2 = weeks 1+2, week 3 = weeks 1+2+3, week 4 = whole month.
+// Total = PF + leave (whole month) + emergency repayment + money received (day 1 to the end of that week).
+export type WeeklySlipData = {
+  month: string;
+  monthDays: number;
+  week: number;
+  fromDay: number;
+  toDay: number;
+  name: string;
+  role: string;
+  phone: string;
+  pf: number;
+  fullLeave: number;
+  halfLeave: number;
+  leaveDeduction: number;
+  leaveLines: LeaveLine[];
+  gotLines: AdvanceLine[]; // money received from day 1 to the end of this week
+  gotTotal: number;
+  emergencyLines: EmergencyLine[];
+  emergencyDeduction: number;
+  total: number;
+};
+
 // Explicit text-black so headings never inherit a light colour from dark mode / global styles
 const th =
   "border border-neutral-300 bg-neutral-100 px-3 py-1.5 text-left text-[11px] font-semibold uppercase tracking-wide text-black";
@@ -120,6 +144,15 @@ type Dict = {
   slipMany: (n: number) => string;
   print: string;
   close: string;
+  // weekly payslip
+  weekly: string;
+  weekLabel: (n: number) => string;
+  receivedEarlier: string;
+  paidThisWeek: string;
+  totalReceived: string;
+  receivedThisWeek: string;
+  noReceived: string;
+  weekTotal: string;
 };
 
 const T: Record<Lang, Dict> = {
@@ -161,6 +194,14 @@ const T: Record<Lang, Dict> = {
     slipMany: (n) => `${n} payslips`,
     print: "Print",
     close: "Close",
+    weekly: "Weekly Payslip",
+    weekLabel: (n) => `Week ${n}`,
+    receivedEarlier: "Already received",
+    paidThisWeek: "Paid this week",
+    totalReceived: "Total received so far",
+    receivedThisWeek: "Amount received this week",
+    noReceived: "No amount received this week",
+    weekTotal: "Total",
   },
   ta: {
     tagline: "பணியாளர் & சம்பள மேலாண்மை",
@@ -200,6 +241,14 @@ const T: Record<Lang, Dict> = {
     slipMany: (n) => `${n} சம்பளச் சீட்டுகள்`,
     print: "அச்சிடு",
     close: "மூடு",
+    weekly: "வாரச் சம்பளச் சீட்டு",
+    weekLabel: (n) => `வாரம் ${n}`,
+    receivedEarlier: "ஏற்கனவே பெற்றது",
+    paidThisWeek: "இந்த வாரம் வழங்கப்பட்டது",
+    totalReceived: "இதுவரை பெற்ற மொத்தத் தொகை",
+    receivedThisWeek: "இந்த வாரம் பெற்ற தொகை",
+    noReceived: "இந்த வாரம் எதுவும் பெறவில்லை",
+    weekTotal: "மொத்தம்",
   },
 };
 
@@ -402,16 +451,175 @@ export function Sheet({ s, lang }: { s: SlipData; lang: Lang }) {
   );
 }
 
+/** Weekly payslip: shows only what was given for the week (PF cut in week 1), never the monthly salary. */
+export function WeeklySheet({ s, lang }: { s: WeeklySlipData; lang: Lang }) {
+  const t = T[lang];
+  const pad = (n: number) => String(n).padStart(2, "0");
+
+  const dateL = (iso: string) => {
+    if (lang === "en") return fmtDate(iso);
+    const d = new Date(`${iso}T00:00:00`);
+    return Number.isNaN(d.getTime())
+      ? fmtDate(iso)
+      : d.toLocaleDateString("ta-IN", { day: "2-digit", month: "short", year: "numeric" });
+  };
+  const monthL = (ym: string) => {
+    if (lang === "en") return fmtMonth(ym);
+    const d = new Date(`${ym}-01T00:00:00`);
+    return Number.isNaN(d.getTime())
+      ? fmtMonth(ym)
+      : d.toLocaleDateString("ta-IN", { month: "long", year: "numeric" });
+  };
+
+  return (
+    <article
+      lang={lang === "ta" ? "ta" : "en"}
+      className="payslip-sheet mx-auto mb-4 max-w-[800px] bg-white p-8 text-[13px] text-black shadow-lg"
+    >
+      {/* Header */}
+      <div className="flex items-start justify-between border-b-2 border-black pb-3">
+        <div className="brand-print">
+          <div className="flex items-center gap-3">
+            <img
+              src={blackLogo ?? logo}
+              alt="Maayon Groups"
+              className="h-12 w-auto shrink-0 object-contain"
+            />
+            <div className="leading-tight">
+              <div
+                className="text-xl font-bold text-black"
+                style={{ fontFamily: "'El Messiri', serif" }}
+              >
+                Maayon Groups
+              </div>
+              <div
+                className="text-xs font-semibold text-black"
+                style={{ fontFamily: "'Manrope', sans-serif" }}
+              >
+                Krishna Traders
+              </div>
+            </div>
+          </div>
+          <div className="mt-1 text-xs text-neutral-600">{t.tagline}</div>
+        </div>
+        <div className="text-right text-black">
+          <div className="text-lg font-bold uppercase tracking-wide">{t.weekly}</div>
+          <div className="font-medium">
+            {t.weekLabel(s.week)} · {monthL(s.month)}
+          </div>
+          <div className="text-xs text-neutral-600">
+            {t.generated} {dateL(todayISO())}
+          </div>
+        </div>
+      </div>
+
+      {/* Employee */}
+      <div className="mt-4 flex flex-col items-start gap-1 text-black">
+        <div><span className="text-neutral-600">{t.employee}: </span><b>{s.name}</b></div>
+        <div><span className="text-neutral-600">{t.phone}: </span>{s.phone || "—"}</div>
+        <div>
+          <span className="text-neutral-600">{t.payPeriod}: </span>
+          {dateL(`${s.month}-${pad(s.fromDay)}`)} – {dateL(`${s.month}-${pad(s.toDay)}`)}
+        </div>
+      </div>
+
+      {/* Reduction (same layout as the monthly slip) */}
+      <table className="mt-5 w-full border-collapse">
+        <thead style={{ backgroundColor: "#f5f5f5", color: "#000" }}>
+          <tr>
+            <th className={th} style={thStyle}>{t.deductions}</th>
+            <th className={`${th} text-right`} style={thStyle}>{t.amount}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td className={td}>{t.pf}</td>
+            <td className={`${td} text-right`}>− {inr(s.pf)}</td>
+          </tr>
+
+          <tr>
+            <td className={td}>{t.leave(s.fullLeave, s.halfLeave)}</td>
+            <td className={`${td} text-right`}>− {inr(s.leaveDeduction)}</td>
+          </tr>
+          {s.leaveLines.length > 0 && (
+            <tr>
+              <td colSpan={2} className={detail}>
+                {s.leaveLines
+                  .map((l) => `${dateL(l.date)} (${l.kind === "full" ? t.full : t.half})`)
+                  .join(" · ")}
+              </td>
+            </tr>
+          )}
+
+          <tr>
+            <td className={td}>{t.receivedThisWeek}</td>
+            <td className={`${td} text-right`}>− {inr(s.gotTotal)}</td>
+          </tr>
+          {s.gotLines.length === 0 ? (
+            <tr>
+              <td colSpan={2} className={detail}>{t.noReceived}</td>
+            </tr>
+          ) : (
+            s.gotLines.map((l) => (
+              <tr key={l.id}>
+                <td className={detail}>
+                  {dateL(l.date)}
+                  {l.note ? ` · ${l.note}` : ""}
+                </td>
+                <td className={`${detail} text-right`}>{inr(l.amount)}</td>
+              </tr>
+            ))
+          )}
+
+          <tr>
+            <td className={td}>{t.emergency}</td>
+            <td className={`${td} text-right`}>− {inr(s.emergencyDeduction)}</td>
+          </tr>
+          {s.emergencyLines.length === 0 ? (
+            <tr>
+              <td colSpan={2} className={detail}>{t.noEmergency}</td>
+            </tr>
+          ) : (
+            s.emergencyLines.map((l) => (
+              <tr key={l.advanceId}>
+                <td className={detail}>{t.emergencyLine(inr(l.total), dateL(l.givenOn), inr(l.balanceAfter))}</td>
+                <td className={`${detail} text-right`}>{l.paused ? t.paused : inr(l.amount)}</td>
+              </tr>
+            ))
+          )}
+        </tbody>
+      </table>
+
+      {/* Paid this week */}
+      <div className="mt-4 flex items-center justify-between border-2 border-black px-4 py-3 text-black">
+        <span className="text-base font-bold uppercase tracking-wide">{t.weekTotal}</span>
+        <span className="text-xl font-bold">− {inr(s.total)}</span>
+      </div>
+
+      {/* Signatures */}
+      <div className="mt-14 grid grid-cols-2 gap-16 text-center text-xs text-black">
+        <div className="border-t border-black pt-1">{t.empSign}</div>
+        <div className="border-t border-black pt-1">{t.authSign}</div>
+      </div>
+
+      <div className="mt-6 text-center text-[10px] text-neutral-500">{t.system}</div>
+    </article>
+  );
+}
+
 export function Payslip({
-  slips,
+  slips = [],
+  weekly = [],
   onClose,
   lang = "en",
 }: {
-  slips: SlipData[];
+  slips?: SlipData[];
+  weekly?: WeeklySlipData[];
   onClose: () => void;
   lang?: Lang;
 }) {
   const t = T[lang];
+  const count = slips.length + weekly.length;
   const [, setReady] = useState(false);
   useEffect(() => {
     void prepareLogo().then(() => setReady(true));
@@ -446,7 +654,7 @@ export function Payslip({
 
       <div className="no-print mx-auto mb-3 flex max-w-[800px] items-center justify-between gap-2">
         <span className="text-sm font-medium text-white">
-          {slips.length === 1 ? t.slipOne : t.slipMany(slips.length)}
+          {count === 1 ? t.slipOne : t.slipMany(count)}
         </span>
         <div className="flex gap-2">
           <Button onClick={() => window.print()}>
@@ -462,6 +670,9 @@ export function Payslip({
 
       {slips.map((s, i) => (
         <Sheet key={`${s.name}-${i}`} s={s} lang={lang} />
+      ))}
+      {weekly.map((s, i) => (
+        <WeeklySheet key={`w-${s.name}-${s.week}-${i}`} s={s} lang={lang} />
       ))}
     </div>,
     document.body,

@@ -6,7 +6,7 @@ import { PageHeader, EmptyState } from "@/components/AppShell";
 import { Panel, Pill, Row, pageHead } from "@/components/ui-bits";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Payslip, type SlipData } from "@/components/Payslip";
+import { Payslip, type SlipData, type WeeklySlipData } from "@/components/Payslip";
 import type { Lang } from "@/lib/payslipLabels";
 import {
   computePayroll,
@@ -47,6 +47,14 @@ function Detail({ children }: { children: React.ReactNode }) {
   return <div className="pl-3 text-xs text-muted-foreground">{children}</div>;
 }
 
+const WEEKS = [1, 2, 3, 4] as const;
+
+/** 4 weeks per month: days 1-7, 8-14, 15-21 and 22 to the end of the month. */
+const weekRange = (w: number, dim: number) => ({
+  from: (w - 1) * 7 + 1,
+  to: w === 4 ? dim : w * 7,
+});
+
 function PayrollPage() {
   // `all` includes employees who have left, so their final salary and payslip stay available.
   // The month filter below decides who is actually paid in the selected month.
@@ -65,6 +73,9 @@ function PayrollPage() {
 
   const [busy, setBusy] = useState("");
   const [slips, setSlips] = useState<SlipData[] | null>(null);
+  const [weeklySlips, setWeeklySlips] = useState<WeeklySlipData[] | null>(null);
+  const [week, setWeek] = useState(1);
+  const [mode, setMode] = useState<"monthly" | "weekly">("monthly");
   const [lang, setLang] = useState<Lang>("en");
 
   const error = empError || adv.error || emg.error || att.error || pay.error || prevPay.error;
@@ -174,6 +185,87 @@ function PayrollPage() {
       leaveLines,
       status: "draft",
       paidOn: null,
+    };
+  }
+
+  /**
+   * Weekly payroll, separate from the monthly payroll (4 weeks per month).
+   * It is CUMULATIVE: week 2 = week 1 + week 2, week 3 = weeks 1 + 2 + 3, week 4 = the whole month.
+   * Total = PF + leave (whole month) + emergency repayment + money received (day 1 to the end of that week).
+   * The salary itself is never shown.
+   */
+  function calcWeek(rec: EmployeeRecord, w: number) {
+    const e = rec.employee;
+    const v = slipFor(rec);
+    const fromDay = 1;
+    const toDay = weekRange(w, dim).to;
+    const wStart = `${month}-01`;
+    const wEnd = `${month}-${String(toDay).padStart(2, "0")}`;
+
+    const joining = e.joiningDate.slice(0, 10);
+    const leaving = e.leavingDate ? e.leavingDate.slice(0, 10) : null;
+    const lo = joining > wStart ? joining : wStart;
+    const hi = leaving && leaving < wEnd ? leaving : wEnd;
+    const days = lo <= hi ? Math.round((Date.parse(hi) - Date.parse(lo)) / 86400000) + 1 : 0;
+
+    // Leave is calculated for the WHOLE month in every week, exactly as in the monthly payroll
+    const leaveLines = v.leaveLines;
+    const fullLeave = v.fullLeave;
+    const halfLeave = v.halfLeave;
+    const leaveDeduction = v.leaveDeduction;
+
+    // Money received from day 1 to the end of this week
+    const gotLines = adv.records
+      .filter((a) => a.employeeId === e.id && a.date >= wStart && a.date <= wEnd)
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .map((a) => ({ id: a.id, date: a.date, amount: a.amount, note: a.note }));
+    const gotTotal = round2(gotLines.reduce((t, l) => t + l.amount, 0));
+
+    // PF and emergency repayment start in week 1, so every week includes them
+    const pf = v.pf;
+    const emergencyLines = v.emergencyLines;
+    const emergencyDeduction = v.emergencyDeduction;
+
+    const total = round2(pf + leaveDeduction + gotTotal + emergencyDeduction);
+    return {
+      fromDay,
+      toDay,
+      days,
+      pf,
+      fullLeave,
+      halfLeave,
+      leaveDeduction,
+      leaveLines,
+      gotLines,
+      gotTotal,
+      emergencyLines,
+      emergencyDeduction,
+      total,
+    };
+  }
+
+  function buildWeekly(rec: EmployeeRecord, w: number): WeeklySlipData {
+    const e = rec.employee;
+    const c = calcWeek(rec, w);
+    return {
+      month,
+      monthDays: dim,
+      week: w,
+      fromDay: c.fromDay,
+      toDay: c.toDay,
+      name: e.name,
+      role: rec.role,
+      phone: e.phone,
+      pf: c.pf,
+      fullLeave: c.fullLeave,
+      halfLeave: c.halfLeave,
+      leaveDeduction: c.leaveDeduction,
+      leaveLines: c.leaveLines,
+      gotLines: c.gotLines,
+      gotTotal: c.gotTotal,
+      emergencyLines: c.emergencyLines,
+      emergencyDeduction: c.emergencyDeduction,
+      total: c.total,
     };
   }
 
@@ -353,6 +445,9 @@ function PayrollPage() {
   };
 
   const total = emps.reduce((t, rec) => t + slipFor(rec).netSalary, 0);
+  const weekTotal = round2(emps.reduce((t, rec) => t + calcWeek(rec, week).total, 0));
+  const wr = weekRange(week, dim);
+  const pad2 = (n: number) => String(n).padStart(2, "0");
   const anyUnsaved = emps.some((rec) => !savedMap.has(rec.employee.id));
   const anySaved = emps.some((rec) => savedMap.has(rec.employee.id));
   const unpaidSaved = emps.filter((rec) => {
@@ -362,7 +457,14 @@ function PayrollPage() {
 
   return (
     <>
-      <PageHeader title="Monthly Payroll" subtitle="Check each salary, save it, mark it paid, and print the payslip." />
+      <PageHeader
+        title={mode === "monthly" ? "Monthly Payroll" : "Weekly Payroll"}
+        subtitle={
+          mode === "monthly"
+            ? "Check each salary, save it, mark it paid, and print the payslip."
+            : "Week-wise payslips. PF is deducted in week 1, then the money given each week is reduced."
+        }
+      />
 
       {error && <div className="mb-4 rounded-lg bg-danger-soft p-3 text-sm text-destructive">{error}</div>}
 
@@ -374,26 +476,69 @@ function PayrollPage() {
           onChange={(e) => e.target.value && setMonth(e.target.value)}
           className="h-12 w-auto bg-card"
         />
-        {anyUnsaved && (
+        <div className="flex h-12 overflow-hidden rounded-md border bg-card" role="group" aria-label="Pay type">
+          {(["monthly", "weekly"] as const).map((k) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => setMode(k)}
+              className={`px-4 text-sm font-medium ${
+                mode === k ? "bg-primary text-primary-foreground" : "text-muted-foreground"
+              }`}
+            >
+              {k === "monthly" ? "Monthly pay" : "Weekly pay"}
+            </button>
+          ))}
+        </div>
+        {mode === "weekly" && (
+          <div className="flex h-12 overflow-hidden rounded-md border bg-card" role="group" aria-label="Week">
+            {WEEKS.map((w) => (
+              <button
+                key={w}
+                type="button"
+                onClick={() => setWeek(w)}
+                className={`px-4 text-sm font-medium ${
+                  week === w ? "bg-primary text-primary-foreground" : "text-muted-foreground"
+                }`}
+              >
+                Week {w}
+              </button>
+            ))}
+          </div>
+        )}
+        {mode === "monthly" && anyUnsaved && (
           <Button className="h-12" onClick={saveAll} disabled={!ready || busy !== ""}>
             {busy === "all" ? "Saving..." : busy === "drive" ? "Saving to Google Drive..." : "Save all"}
           </Button>
         )}
-        {anySaved && (
+        {mode === "monthly" && anySaved && (
           <Button
             variant="outline"
             className="h-12"
-            onClick={() =>
-              setSlips(emps.filter((rec) => savedMap.has(rec.employee.id)).map(slipFor))
-            }
+            onClick={() => setSlips(emps.filter((rec) => savedMap.has(rec.employee.id)).map(slipFor))}
           >
             <Printer />
             Print all payslips
           </Button>
         )}
-        {anySaved && (
+        {mode === "monthly" && anySaved && (
           <Button variant="outline" className="h-12" onClick={backupNow} disabled={!ready || busy !== ""}>
             {busy === "drive" ? "Saving to Google Drive..." : "Backup to Google Drive"}
+          </Button>
+        )}
+        {mode === "weekly" && (
+          <Button
+            variant="outline"
+            className="h-12"
+            disabled={!ready || emps.length === 0}
+            onClick={() =>
+              setWeeklySlips(
+                emps.filter((rec) => calcWeek(rec, week).days > 0).map((rec) => buildWeekly(rec, week)),
+              )
+            }
+          >
+            <Printer />
+            Print all week {week}
           </Button>
         )}
         <div className="flex h-12 overflow-hidden rounded-md border bg-card" role="group" aria-label="Payslip language">
@@ -412,11 +557,13 @@ function PayrollPage() {
         </div>
       </div>
 
-      <Panel className="mb-4">
-        <Row label={`Total net salary · ${fmtMonth(month)}`} value={inr(round2(total))} strong />
-      </Panel>
+      {mode === "monthly" && (
+        <Panel className="mb-4">
+          <Row label={`Total net salary · ${fmtMonth(month)}`} value={inr(round2(total))} strong />
+        </Panel>
+      )}
 
-      {ready && anySaved && (
+      {mode === "monthly" && ready && anySaved && (
         <Panel
           className="mb-4"
           title="Payments"
@@ -460,7 +607,91 @@ function PayrollPage() {
         </Panel>
       )}
 
-      {!ready ? (
+      {mode === "weekly" && ready && emps.length > 0 && (
+        <>
+          <Panel className="mb-4">
+            <Row label={`Total · Week ${week} · ${fmtMonth(month)}`} value={inr(weekTotal)} strong />
+            <div className="mt-1 text-xs text-muted-foreground">
+              {fmtDate(`${month}-01`)} – {fmtDate(`${month}-${pad2(wr.to)}`)}
+              {week === 1 ? "" : ` · Weeks 1 to ${week} added together`}
+            </div>
+          </Panel>
+
+          <div className="grid gap-3 md:grid-cols-2">
+            {emps.map((rec) => {
+              const c = calcWeek(rec, week);
+              const off = c.days === 0;
+              return (
+                <Panel
+                  key={rec.employee.id}
+                  title={rec.employee.name}
+                  action={<Pill tone={off ? "muted" : "ok"}>{off ? "Not employed" : `Week ${week}`}</Pill>}
+                >
+                  {rec.role && <div className="-mt-1 mb-2 text-xs text-muted-foreground">{rec.role}</div>}
+
+                  {off ? (
+                    <p className="text-sm text-muted-foreground">Not employed during this week.</p>
+                  ) : (
+                    <>
+                      <Row label="PF" value={`− ${inr(c.pf)}`} />
+
+                      <Row
+                        label={`Leave (${c.fullLeave} full, ${c.halfLeave} half)`}
+                        value={`− ${inr(c.leaveDeduction)}`}
+                      />
+                      {c.leaveLines.length > 0 && (
+                        <Detail>
+                          {c.leaveLines
+                            .map((l) => `${fmtDate(l.date)} (${l.kind === "full" ? "Full" : "Half"})`)
+                            .join(" · ")}
+                        </Detail>
+                      )}
+
+                      <Row label="Amount received" value={`− ${inr(c.gotTotal)}`} />
+                      {c.gotLines.map((l) => (
+                        <Detail key={l.id}>
+                          {fmtDate(l.date)}
+                          {l.note ? ` · ${l.note}` : ""} — {inr(l.amount)}
+                        </Detail>
+                      ))}
+
+                      <Row label="Emergency repayment" value={`− ${inr(c.emergencyDeduction)}`} />
+                      {c.emergencyLines.map((l) => (
+                        <Detail key={l.advanceId}>
+                          {l.paused ? "Paused this month · " : `${inr(l.amount)} · `}
+                          of {inr(l.total)} given {fmtDate(l.givenOn)} · balance after {inr(l.balanceAfter)}
+                        </Detail>
+                      ))}
+
+                      <Row label="Total" value={`− ${inr(c.total)}`} strong />
+                    </>
+                  )}
+
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Button
+                      variant="outline"
+                      className="h-11"
+                      disabled={off}
+                      onClick={() => setWeeklySlips([buildWeekly(rec, week)])}
+                    >
+                      <Printer />
+                      Payslip
+                    </Button>
+                  </div>
+                </Panel>
+              );
+            })}
+          </div>
+        </>
+      )}
+
+      {mode === "weekly" && ready && emps.length === 0 && (
+        <EmptyState icon={Receipt} title="No monthly salary employees" text="Employees with salary type A, B or C appear here." />
+      )}
+
+      {mode === "weekly" && !ready && <p className="text-muted-foreground">Loading...</p>}
+
+      {mode !== "monthly" ? null : !ready ? (
         <p className="text-muted-foreground">Loading...</p>
       ) : emps.length === 0 ? (
         <EmptyState icon={Receipt} title="No monthly salary employees" text="Employees with salary type A, B or C appear here." />
@@ -555,13 +786,24 @@ function PayrollPage() {
                     </Button>
                   )}
                 </div>
+
               </Panel>
             );
           })}
         </div>
       )}
 
-      {slips && <Payslip slips={slips} lang={lang} onClose={() => setSlips(null)} />}
+      {(slips || weeklySlips) && (
+        <Payslip
+          slips={slips ?? []}
+          weekly={weeklySlips ?? []}
+          lang={lang}
+          onClose={() => {
+            setSlips(null);
+            setWeeklySlips(null);
+          }}
+        />
+      )}
     </>
   );
 }
