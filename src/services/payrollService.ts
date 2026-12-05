@@ -13,7 +13,7 @@ import {
 } from "firebase/firestore";
 // @ts-ignore -- the JavaScript Firebase module has no declaration file.
 import { auth, db } from "../lib/firebase";
-import { nextMonth, round2, todayISO } from "@/lib/calc";
+import { emergencyStatus, nextMonth, round2, todayISO } from "@/lib/calc";
 import type { EmergencyRepayment } from "@/lib/types";
 import type { AdvanceRecord } from "@/services/advanceService";
 import type { EmergencyRecord } from "@/services/emergencyService";
@@ -22,7 +22,7 @@ export type AdvanceLine = { id: string; date: string; amount: number; note: stri
 export type EmergencyLine = {
   advanceId: string;
   givenOn: string; // YYYY-MM-DD
-  total: number; // emergency amount given up to this month (first amount + added amounts)
+  total: number; // full emergency amount
   amount: number; // deducted this month (0 when paused)
   balanceAfter: number;
   paused: boolean;
@@ -171,16 +171,7 @@ export function advanceLinesFor(
     .map((a) => ({ id: a.id, date: a.date, amount: a.amount, note: a.note }));
 }
 
-/**
- * Emergency installments for this payroll month. Uses the same month-by-month rules as the
- * Emergency page, so the payroll, the payslip and the Emergency card always agree:
- *  - "total"   = money given up to THIS month (first amount + added amounts dated up to this month)
- *  - owed before this month = total - repayments of EARLIER months only
- *    (a later month's repayment never changes an earlier month)
- *  - a repayment already saved for this month (from the Emergency page or an earlier payroll save)
- *    is shown as this month's deduction, with the same amount
- *  - otherwise the monthly amount, capped at what is owed; paused months show a line with amount 0
- */
+/** Emergency installments for this month. Paused months show as a line with amount 0. */
 export function emergencyLinesFor(
   advances: EmergencyRecord[],
   repayments: EmergencyRepayment[],
@@ -190,41 +181,20 @@ export function emergencyLinesFor(
   const lines: EmergencyLine[] = [];
   for (const a of advances) {
     if (a.employeeId !== employeeId || month < a.startMonth) continue;
+    const { outstanding } = emergencyStatus(a, repayments);
+    if (outstanding <= 0) continue;
 
-    const mine = repayments.filter((r) => r.advanceId === a.id);
-    const saved = mine.find((r) => r.month === month);
-
-    const given = round2(
-      a.baseAmount + a.topUps.filter((t) => t.date.slice(0, 7) <= month).reduce((s, t) => s + t.amount, 0),
-    );
-    const paidBefore = round2(mine.filter((r) => r.month < month).reduce((s, r) => s + r.amount, 0));
-    const owedBefore = round2(Math.max(0, given - paidBefore));
-
-    const base = {
-      advanceId: a.id,
-      givenOn: a.givenDate || a.createdAt.slice(0, 10),
-      total: given,
-    };
-
-    if (saved) {
-      lines.push({
-        ...base,
-        amount: saved.amount,
-        balanceAfter: round2(Math.max(0, owedBefore - saved.amount)),
-        paused: false,
-      });
-      continue;
-    }
-
-    if (owedBefore <= 0) continue;
+    const base = { advanceId: a.id, givenOn: a.createdAt.slice(0, 10), total: a.amount };
 
     if (a.pausedMonths.includes(month)) {
-      lines.push({ ...base, amount: 0, balanceAfter: owedBefore, paused: true });
+      lines.push({ ...base, amount: 0, balanceAfter: round2(outstanding), paused: true });
       continue;
     }
+    // Already repaid in cash for this month: don't deduct it again
+    if (repayments.some((r) => r.advanceId === a.id && r.month === month)) continue;
 
-    const amount = round2(Math.min(a.monthlyRepayment, owedBefore));
-    lines.push({ ...base, amount, balanceAfter: round2(owedBefore - amount), paused: false });
+    const amount = round2(Math.min(a.monthlyRepayment, outstanding));
+    lines.push({ ...base, amount, balanceAfter: round2(outstanding - amount), paused: false });
   }
   return lines;
 }
@@ -244,23 +214,17 @@ export async function savePayroll(p: Omit<PayrollRecord, "status" | "paidOn" | "
     batch.update(doc(db, "advances", l.id), { deducted: true, deductedInPayrollId: p.id }),
   );
 
-  // Same document id the Emergency page uses (advanceId_month). merge keeps the payment date
-  // if the repayment was already recorded there.
   p.emergencyLines
     .filter((l) => l.amount > 0)
     .forEach((l) =>
-      batch.set(
-        doc(db, "emergencyRepayments", `${l.advanceId}_${p.month}`),
-        {
-          advanceId: l.advanceId,
-          employeeId: p.employeeId,
-          month: p.month,
-          amount: l.amount,
-          payrollId: p.id,
-          createdAt: serverTimestamp(),
-        },
-        { merge: true },
-      ),
+      batch.set(doc(db, "emergencyRepayments", `${l.advanceId}_${p.month}`), {
+        advanceId: l.advanceId,
+        employeeId: p.employeeId,
+        month: p.month,
+        amount: l.amount,
+        payrollId: p.id,
+        createdAt: serverTimestamp(),
+      }),
     );
 
   await batch.commit();
