@@ -17,12 +17,28 @@ import {
   writeBatch,
 } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
-import { emergencyStatus } from "@/lib/calc";
+import { round2 } from "@/lib/calc";
 import type { EmergencyAdvance, EmergencyRepayment } from "@/lib/types";
+
+/** Extra money given later on the same advance. */
+export type TopUp = { id: string; date: string; amount: number };
 
 export type EmergencyRecord = EmergencyAdvance & {
   employeeName: string;
-  pausedMonths: string[]; // YYYY-MM months that payroll must NOT deduct
+  /** YYYY-MM-DD of the first amount given. */
+  givenDate: string;
+  /** YYYY-MM-DD of the first deduction. Its month = first payroll month, its day repeats every month. */
+  firstDeductionDate: string;
+  /** The first amount only. `amount` (from EmergencyAdvance) = baseAmount + all top-ups. */
+  baseAmount: number;
+  topUps: TopUp[];
+  /** YYYY-MM months that payroll must NOT deduct. */
+  pausedMonths: string[];
+};
+
+export type RepaymentRecord = EmergencyRepayment & {
+  /** YYYY-MM-DD the owner picked on the calendar ("" for old records). */
+  date: string;
 };
 
 export function emergencyError(err: unknown) {
@@ -40,7 +56,7 @@ const iso = (v: any): string => (typeof v?.toDate === "function" ? v.toDate().to
 /** Live emergency advances and repayments. Updates by itself. */
 export function useEmergencies() {
   const [advances, setAdvances] = useState<EmergencyRecord[]>([]);
-  const [repayments, setRepayments] = useState<EmergencyRepayment[]>([]);
+  const [repayments, setRepayments] = useState<RepaymentRecord[]>([]);
   const [loaded, setLoaded] = useState({ adv: false, rep: false });
   const [error, setError] = useState("");
 
@@ -74,14 +90,29 @@ export function useEmergencies() {
             setAdvances(
               snap.docs.map((d) => {
                 const v = d.data({ serverTimestamps: "estimate" });
+                const baseAmount = Number(v["amount"] ?? 0);
+                const startMonth = String(v["startMonth"] ?? "");
+                const topUps: TopUp[] = Array.isArray(v["topUps"])
+                  ? v["topUps"].map((t: Record<string, unknown>) => ({
+                      id: String(t["id"] ?? ""),
+                      date: String(t["date"] ?? ""),
+                      amount: Number(t["amount"] ?? 0),
+                    }))
+                  : [];
+                const total = round2(baseAmount + topUps.reduce((s, t) => s + t.amount, 0));
                 return {
                   id: d.id,
                   employeeId: String(v["employeeId"] ?? ""),
                   employeeName: String(v["employeeName"] ?? ""),
-                  amount: Number(v["amount"] ?? 0),
+                  amount: total, // total given, so every other calc keeps working
+                  baseAmount,
+                  topUps,
                   monthlyRepayment: Number(v["monthlyRepayment"] ?? 0),
                   durationMonths: Number(v["durationMonths"] ?? 0),
-                  startMonth: String(v["startMonth"] ?? ""),
+                  startMonth,
+                  givenDate: String(v["givenDate"] ?? ""),
+                  firstDeductionDate:
+                    String(v["firstDeductionDate"] ?? "") || (startMonth ? `${startMonth}-01` : ""),
                   pausedMonths: Array.isArray(v["pausedMonths"]) ? v["pausedMonths"].map(String) : [],
                   createdAt: iso(v["createdAt"]),
                 };
@@ -106,6 +137,7 @@ export function useEmergencies() {
                   advanceId: String(v["advanceId"] ?? ""),
                   employeeId: String(v["employeeId"] ?? ""),
                   month: String(v["month"] ?? ""),
+                  date: String(v["date"] ?? ""),
                   amount: Number(v["amount"] ?? 0),
                   createdAt: iso(v["createdAt"]),
                 };
@@ -134,22 +166,43 @@ export async function addEmergencyAdvance(input: {
   amount: number;
   monthlyRepayment: number;
   durationMonths: number;
-  startMonth: string;
+  startMonth: string; // YYYY-MM, the payroll month of the first deduction
+  givenDate: string; // YYYY-MM-DD
+  firstDeductionDate: string; // YYYY-MM-DD
 }) {
   await addDoc(collection(db, "emergencyAdvances"), {
     ...input,
+    topUps: [],
     pausedMonths: [],
     givenBy: auth.currentUser?.uid ?? null,
     createdAt: serverTimestamp(),
   });
 }
 
+/** Give more money on an existing advance (adds to "Given"). */
+export async function addTopUp(advanceId: string, date: string, amount: number) {
+  const topUp: TopUp = { id: crypto.randomUUID(), date, amount };
+  await updateDoc(doc(db, "emergencyAdvances", advanceId), { topUps: arrayUnion(topUp) });
+}
+
+/** Remove a top-up added by mistake. */
+export async function removeTopUp(advanceId: string, topUp: TopUp) {
+  await updateDoc(doc(db, "emergencyAdvances", advanceId), { topUps: arrayRemove(topUp) });
+}
+
 /** One repayment per advance per month: the id makes duplicates overwrite instead of double-count. */
-export async function recordRepayment(advanceId: string, employeeId: string, month: string, amount: number) {
+export async function recordRepayment(
+  advanceId: string,
+  employeeId: string,
+  month: string,
+  amount: number,
+  date: string,
+) {
   await setDoc(doc(db, "emergencyRepayments", `${advanceId}_${month}`), {
     advanceId,
     employeeId,
     month,
+    date,
     amount,
     createdAt: serverTimestamp(),
   });
@@ -179,8 +232,12 @@ export async function deleteEmergencyAdvance(advanceId: string) {
 }
 
 /**
- * For payroll: how much emergency repayment to deduct from this employee for this month (YYYY-MM).
- * Returns 0 for a paused month, a month before the start, or an advance already repaid.
+ * For payroll: how much emergency repayment to deduct from this employee for this
+ * salary month (YYYY-MM). Each month stands on its own:
+ *  - month already has a saved repayment -> that same amount
+ *  - paused month, or before the start month -> 0
+ *  - otherwise -> monthly repayment, capped at what was owed BEFORE this month
+ *    (money given up to this month, minus repayments of earlier months)
  */
 export function emergencyDueForMonth(
   advances: EmergencyRecord[],
@@ -192,10 +249,22 @@ export function emergencyDueForMonth(
   for (const a of advances) {
     if (a.employeeId !== employeeId) continue;
     if (month < a.startMonth) continue;
-    if (a.pausedMonths.includes(month)) continue; // paused: no deduction
-    const { outstanding } = emergencyStatus(a, repayments);
-    if (outstanding <= 0) continue;
-    total += Math.min(a.monthlyRepayment, outstanding);
+
+    const mine = repayments.filter((r) => r.advanceId === a.id);
+    const saved = mine.find((r) => r.month === month);
+    if (saved) {
+      total += saved.amount;
+      continue;
+    }
+    if (a.pausedMonths.includes(month)) continue;
+
+    const givenByNow = round2(
+      a.baseAmount + a.topUps.filter((t) => t.date.slice(0, 7) <= month).reduce((s, t) => s + t.amount, 0),
+    );
+    const paidBefore = round2(mine.filter((r) => r.month < month).reduce((s, r) => s + r.amount, 0));
+    const owedBefore = round2(Math.max(0, givenByNow - paidBefore));
+    if (owedBefore <= 0) continue;
+    total += Math.min(a.monthlyRepayment, owedBefore);
   }
-  return Math.round(total * 100) / 100;
+  return round2(total);
 }
