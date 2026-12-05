@@ -190,7 +190,11 @@ export async function removeTopUp(advanceId: string, topUp: TopUp) {
   await updateDoc(doc(db, "emergencyAdvances", advanceId), { topUps: arrayRemove(topUp) });
 }
 
-/** One repayment per advance per month: the id makes duplicates overwrite instead of double-count. */
+/**
+ * One repayment per advance per month: the id makes duplicates overwrite instead of double-count.
+ * The month always comes from the date picked on the calendar, so the repayment shows in that month.
+ * `month` is only used if no date is given.
+ */
 export async function recordRepayment(
   advanceId: string,
   employeeId: string,
@@ -198,10 +202,11 @@ export async function recordRepayment(
   amount: number,
   date: string,
 ) {
-  await setDoc(doc(db, "emergencyRepayments", `${advanceId}_${month}`), {
+  const paidMonth = date ? date.slice(0, 7) : month;
+  await setDoc(doc(db, "emergencyRepayments", `${advanceId}_${paidMonth}`), {
     advanceId,
     employeeId,
-    month,
+    month: paidMonth,
     date,
     amount,
     createdAt: serverTimestamp(),
@@ -234,8 +239,8 @@ export async function deleteEmergencyAdvance(advanceId: string) {
 /**
  * For payroll: how much emergency repayment to deduct from this employee for this
  * salary month (YYYY-MM). Each month stands on its own:
- *  - month already has a saved repayment -> that same amount
- *  - paused month, or before the start month -> 0
+ *  - month already has a saved repayment -> that amount, even before the start month
+ *  - otherwise, paused month or before the start month -> 0
  *  - otherwise -> monthly repayment, capped at what was owed BEFORE this month
  *    (money given up to this month, minus repayments of earlier months)
  */
@@ -248,15 +253,15 @@ export function emergencyDueForMonth(
   let total = 0;
   for (const a of advances) {
     if (a.employeeId !== employeeId) continue;
-    if (month < a.startMonth) continue;
 
     const mine = repayments.filter((r) => r.advanceId === a.id);
-    const saved = mine.find((r) => r.month === month);
-    if (saved) {
-      total += saved.amount;
+    const saved = mine.filter((r) => r.month === month);
+    if (saved.length > 0) {
+      total += saved.reduce((s, r) => s + r.amount, 0);
       continue;
     }
-    if (a.pausedMonths.includes(month)) continue;
+    // The start month only limits AUTOMATIC deductions
+    if (month < a.startMonth || a.pausedMonths.includes(month)) continue;
 
     const givenByNow = round2(
       a.baseAmount + a.topUps.filter((t) => t.date.slice(0, 7) <= month).reduce((s, t) => s + t.amount, 0),
