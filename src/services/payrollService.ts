@@ -13,7 +13,7 @@ import {
 } from "firebase/firestore";
 // @ts-ignore -- the JavaScript Firebase module has no declaration file.
 import { auth, db } from "../lib/firebase";
-import { emergencyStatus, nextMonth, round2, todayISO } from "@/lib/calc";
+import { nextMonth, round2, todayISO } from "@/lib/calc";
 import type { EmergencyRepayment } from "@/lib/types";
 import type { AdvanceRecord } from "@/services/advanceService";
 import type { EmergencyRecord } from "@/services/emergencyService";
@@ -22,10 +22,11 @@ export type AdvanceLine = { id: string; date: string; amount: number; note: stri
 export type EmergencyLine = {
   advanceId: string;
   givenOn: string; // YYYY-MM-DD
-  total: number; // full emergency amount
+  total: number; // emergency amount given up to this month (first amount + added amounts)
   amount: number; // deducted this month (0 when paused)
   balanceAfter: number;
   paused: boolean;
+  recorded?: boolean; // true = the repayment already existed before this payroll was saved
 };
 export type LeaveLine = { date: string; kind: "full" | "half" };
 
@@ -101,6 +102,7 @@ function fromDoc(id: string, v: Record<string, any>): PayrollRecord {
       amount: Number(l.amount ?? 0),
       balanceAfter: Number(l.balanceAfter ?? 0),
       paused: l.paused === true,
+      recorded: l.recorded === true,
     })),
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     leaveLines: arr(v["leaveLines"]).map((l: any) => ({
@@ -171,7 +173,17 @@ export function advanceLinesFor(
     .map((a) => ({ id: a.id, date: a.date, amount: a.amount, note: a.note }));
 }
 
-/** Emergency installments for this month. Paused months show as a line with amount 0. */
+/**
+ * Emergency installments for this payroll month. Uses the same month-by-month rules as the
+ * Emergency page, so the payroll, the payslip and the Emergency card always agree:
+ *  - a repayment already recorded for this month is ALWAYS shown in this month, even when it is
+ *    earlier than the start month of the automatic deductions
+ *  - "total"   = money given up to THIS month (first amount + added amounts dated up to this month)
+ *  - owed before this month = total - repayments of EARLIER months only
+ *    (a later month's repayment never changes an earlier month)
+ *  - otherwise, from the start month onwards: the monthly amount, capped at what is owed;
+ *    paused months show a line with amount 0
+ */
 export function emergencyLinesFor(
   advances: EmergencyRecord[],
   repayments: EmergencyRepayment[],
@@ -180,21 +192,54 @@ export function emergencyLinesFor(
 ): EmergencyLine[] {
   const lines: EmergencyLine[] = [];
   for (const a of advances) {
-    if (a.employeeId !== employeeId || month < a.startMonth) continue;
-    const { outstanding } = emergencyStatus(a, repayments);
-    if (outstanding <= 0) continue;
+    if (a.employeeId !== employeeId) continue;
 
-    const base = { advanceId: a.id, givenOn: a.createdAt.slice(0, 10), total: a.amount };
+    const mine = repayments.filter((r) => r.advanceId === a.id);
+    const thisMonthPaid = mine.filter((r) => r.month === month);
+    const isRecorded = thisMonthPaid.length > 0;
 
-    if (a.pausedMonths.includes(month)) {
-      lines.push({ ...base, amount: 0, balanceAfter: round2(outstanding), paused: true });
+    // The start month only limits AUTOMATIC deductions, never a repayment that really happened
+    if (!isRecorded && month < a.startMonth) continue;
+
+    const given = round2(
+      a.baseAmount + a.topUps.filter((t) => t.date.slice(0, 7) <= month).reduce((s, t) => s + t.amount, 0),
+    );
+    const paidBefore = round2(mine.filter((r) => r.month < month).reduce((s, r) => s + r.amount, 0));
+    const owedBefore = round2(Math.max(0, given - paidBefore));
+
+    const base = {
+      advanceId: a.id,
+      givenOn: a.givenDate || a.createdAt.slice(0, 10),
+      total: given,
+    };
+
+    if (isRecorded) {
+      const amount = round2(thisMonthPaid.reduce((s, r) => s + r.amount, 0));
+      lines.push({
+        ...base,
+        amount,
+        balanceAfter: round2(Math.max(0, owedBefore - amount)),
+        paused: false,
+        recorded: true,
+      });
       continue;
     }
-    // Already repaid in cash for this month: don't deduct it again
-    if (repayments.some((r) => r.advanceId === a.id && r.month === month)) continue;
 
-    const amount = round2(Math.min(a.monthlyRepayment, outstanding));
-    lines.push({ ...base, amount, balanceAfter: round2(outstanding - amount), paused: false });
+    if (owedBefore <= 0) continue;
+
+    if (a.pausedMonths.includes(month)) {
+      lines.push({ ...base, amount: 0, balanceAfter: owedBefore, paused: true, recorded: false });
+      continue;
+    }
+
+    const amount = round2(Math.min(a.monthlyRepayment, owedBefore));
+    lines.push({
+      ...base,
+      amount,
+      balanceAfter: round2(owedBefore - amount),
+      paused: false,
+      recorded: false,
+    });
   }
   return lines;
 }
@@ -214,17 +259,23 @@ export async function savePayroll(p: Omit<PayrollRecord, "status" | "paidOn" | "
     batch.update(doc(db, "advances", l.id), { deducted: true, deductedInPayrollId: p.id }),
   );
 
+  // Same document id the Emergency page uses (advanceId_month). A repayment that was already
+  // recorded is left exactly as it is, so it is not counted twice or changed.
   p.emergencyLines
-    .filter((l) => l.amount > 0)
+    .filter((l) => l.amount > 0 && !l.recorded)
     .forEach((l) =>
-      batch.set(doc(db, "emergencyRepayments", `${l.advanceId}_${p.month}`), {
-        advanceId: l.advanceId,
-        employeeId: p.employeeId,
-        month: p.month,
-        amount: l.amount,
-        payrollId: p.id,
-        createdAt: serverTimestamp(),
-      }),
+      batch.set(
+        doc(db, "emergencyRepayments", `${l.advanceId}_${p.month}`),
+        {
+          advanceId: l.advanceId,
+          employeeId: p.employeeId,
+          month: p.month,
+          amount: l.amount,
+          payrollId: p.id,
+          createdAt: serverTimestamp(),
+        },
+        { merge: true },
+      ),
     );
 
   await batch.commit();
@@ -252,8 +303,9 @@ export async function undoPayroll(p: PayrollRecord) {
   p.advanceLines.forEach((l) =>
     batch.update(doc(db, "advances", l.id), { deducted: false, deductedInPayrollId: null }),
   );
+  // Only remove repayments that this payroll created. One recorded earlier stays in its month.
   p.emergencyLines
-    .filter((l) => l.amount > 0)
+    .filter((l) => l.amount > 0 && !l.recorded)
     .forEach((l) => batch.delete(doc(db, "emergencyRepayments", `${l.advanceId}_${p.month}`)));
 
   await batch.commit();
