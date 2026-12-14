@@ -1,10 +1,19 @@
 import type { SlipData } from "@/components/Payslip";
-import { fmtDate, fmtMonth, inr, round2 } from "@/lib/calc";
+import {
+  SPLIT_PARTS,
+  fmtDate,
+  fmtMonth,
+  fourWeekRange,
+  inr,
+  round2,
+  splitSalaryIntoFour,
+  type SplitNumber,
+} from "@/lib/calc";
 import type { EmployeeRecord } from "@/services/employeeService";
 import type { PayrollRecord } from "@/services/payrollService";
 
-export const WEEKS = [1, 2, 3, 4] as const;
-export type WeekNumber = (typeof WEEKS)[number];
+export const WEEKS = SPLIT_PARTS;
+export type WeekNumber = SplitNumber;
 
 export type WeekStatus = "paid" | "pending" | "not_started";
 export type RowStatus = "paid" | "pending" | "partial" | "not_started";
@@ -35,10 +44,7 @@ export type WeekSummary = {
 };
 
 export function weekRange(w: number, dim: number) {
-  return {
-    from: (w - 1) * 7 + 1,
-    to: w === 4 ? dim : w * 7,
-  };
+  return fourWeekRange(w, dim);
 }
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
@@ -56,7 +62,7 @@ export function computeActiveWeeks(
     const { from, to } = weekRange(w, dim);
     const wStart = `${month}-${pad2(from)}`;
     const wEnd = `${month}-${pad2(to)}`;
-    if (join <= wEnd && (!leave || leave >= wStart)) {
+    if ((!join || join <= wEnd) && (!leave || leave >= wStart)) {
       active.push(w);
     }
   }
@@ -67,25 +73,7 @@ export function splitNetAcrossWeeks(
   netSalary: number,
   activeWeeks: WeekNumber[],
 ): Record<WeekNumber, number | null> {
-  const result: Record<WeekNumber, number | null> = {
-    1: null,
-    2: null,
-    3: null,
-    4: null,
-  };
-  if (activeWeeks.length === 0) return result;
-  const count = activeWeeks.length;
-  const baseShare = Math.floor((netSalary / count) * 100) / 100;
-  let assigned = 0;
-  activeWeeks.forEach((w, idx) => {
-    if (idx === count - 1) {
-      result[w] = round2(netSalary - assigned);
-    } else {
-      result[w] = baseShare;
-      assigned = round2(assigned + baseShare);
-    }
-  });
-  return result;
+  return splitSalaryIntoFour(netSalary, activeWeeks);
 }
 
 export function computeRowStatus(

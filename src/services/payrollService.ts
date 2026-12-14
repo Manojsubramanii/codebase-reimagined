@@ -315,6 +315,45 @@ export async function markPaid(id: string, refNo?: string | null, paidOn?: strin
   });
 }
 
+/** Sync an existing unpaid payroll document with freshly fetched employee salary and deductions. */
+export async function syncUnpaidPayroll(
+  p: SavePayrollInput,
+  alreadyDeductedAdvanceIds: string[],
+) {
+  const batch = writeBatch(db);
+  const { startedWeeks: _sw, paidWeeks: _pw, refNo: _rn, ...rest } = p;
+  batch.update(doc(db, "payroll", p.id), {
+    ...rest,
+    savedOn: new Date().toISOString(),
+  });
+
+  const existingSet = new Set(alreadyDeductedAdvanceIds);
+  p.advanceLines
+    .filter((l) => !existingSet.has(l.id))
+    .forEach((l) =>
+      batch.update(doc(db, "advances", l.id), { deducted: true, deductedInPayrollId: p.id }),
+    );
+
+  p.emergencyLines
+    .filter((l) => l.amount > 0 && !l.recorded)
+    .forEach((l) =>
+      batch.set(
+        doc(db, "emergencyRepayments", `${l.advanceId}_${p.month}`),
+        {
+          advanceId: l.advanceId,
+          employeeId: p.employeeId,
+          month: p.month,
+          amount: l.amount,
+          payrollId: p.id,
+          createdAt: serverTimestamp(),
+        },
+        { merge: true },
+      ),
+    );
+
+  await batch.commit();
+}
+
 export async function setWeekStarted(id: string, startedWeeks: number[]) {
   await updateDoc(doc(db, "payroll", id), { startedWeeks });
 }

@@ -113,3 +113,63 @@ export const nextMonth = (m: string) => {
   const [y = 1970, mo = 1] = m.split("-").map(Number);
   return mo === 12 ? `${y + 1}-01` : `${y}-${String(mo + 1).padStart(2, "0")}`;
 };
+
+export type SplitNumber = 1 | 2 | 3 | 4;
+export const SPLIT_PARTS = [1, 2, 3, 4] as const;
+
+export interface SalaryRateInput {
+  monthlyBase?: number | null | undefined;
+  weeklyRate?: number | null | undefined;
+  dailyRate?: number | null | undefined;
+}
+
+/**
+ * Resolves the monthly base salary from an employee's salary settings:
+ * prefers monthlyBase (Types A/B/C), and falls back to weeklyRate * 4 (Type E)
+ * or dailyRate * monthDays (Type D) so every salaried employee has a base amount.
+ */
+export function resolveEmployeeBaseSalary(
+  settings: SalaryRateInput | null | undefined,
+  monthDays: number,
+): number {
+  if (!settings) return 0;
+  const monthly = Number(settings.monthlyBase ?? 0);
+  if (Number.isFinite(monthly) && monthly > 0) return round2(monthly);
+
+  const weekly = Number(settings.weeklyRate ?? 0);
+  if (Number.isFinite(weekly) && weekly > 0) return round2(weekly * 4);
+
+  const daily = Number(settings.dailyRate ?? 0);
+  if (Number.isFinite(daily) && daily > 0) return round2(daily * Math.max(1, monthDays));
+
+  return 0;
+}
+
+/** Day bounds (1-based) for splitting a month into 4 weeks: 1-7, 8-14, 15-21, 22-dim. */
+export function fourWeekRange(week: number, dim: number) {
+  return {
+    from: Math.min((week - 1) * 7 + 1, dim),
+    to: week >= 4 ? dim : Math.min(week * 7, dim),
+  };
+}
+
+/** Splits an amount evenly across active weeks (up to 4), keeping the exact rounded total. */
+export function splitSalaryIntoFour(
+  amount: number,
+  activeWeeks: readonly SplitNumber[],
+): Record<SplitNumber, number | null> {
+  const result: Record<SplitNumber, number | null> = { 1: null, 2: null, 3: null, 4: null };
+  if (activeWeeks.length === 0) return result;
+  const count = activeWeeks.length;
+  const baseShare = round2(amount / count);
+  let assigned = 0;
+  activeWeeks.forEach((w, idx) => {
+    if (idx === count - 1) {
+      result[w] = round2(amount - assigned);
+    } else {
+      result[w] = baseShare;
+      assigned = round2(assigned + baseShare);
+    }
+  });
+  return result;
+}

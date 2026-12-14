@@ -38,7 +38,7 @@ describe("emergency repayment", () => {
   });
 });
 
-import { computePayroll, weekStart, wageDays } from "./calc";
+import { computePayroll, weekStart, wageDays, resolveEmployeeBaseSalary, splitSalaryIntoFour, fourWeekRange } from "./calc";
 describe("monthly payroll", () => {
   it("30000 base, June, 1 full + 2 half leave, PF 1800, previous 500, emergency 1000", () => {
     const r = computePayroll({ base: 30000, pf: 1800, joining: "2024-01-01", leaving: null, month: "2026-06", fullLeave: 1, halfLeave: 2, previous: 500, emergency: 1000 });
@@ -57,5 +57,25 @@ describe("monthly payroll", () => {
   });
   it("week starts on Monday", () => {
     expect(weekStart("2026-11-05")).toBe("2026-11-02");
+  });
+  it("resolves monthly, weekly, and daily employee salary settings", () => {
+    expect(resolveEmployeeBaseSalary({ monthlyBase: 9500, weeklyRate: null, dailyRate: null }, 31)).toBe(9500);
+    expect(resolveEmployeeBaseSalary({ monthlyBase: null, weeklyRate: 2000, dailyRate: null }, 31)).toBe(8000);
+    expect(resolveEmployeeBaseSalary({ monthlyBase: null, weeklyRate: null, dailyRate: 400 }, 30)).toBe(12000);
+    expect(resolveEmployeeBaseSalary(undefined, 31)).toBe(0);
+  });
+  it("splits salary into four weeks summing exactly to total", () => {
+    const split = splitSalaryIntoFour(9500, [1, 2, 3, 4]);
+    expect(split[1]).toBe(2375);
+    expect(split[2]).toBe(2375);
+    expect(split[3]).toBe(2375);
+    expect(split[4]).toBe(2375);
+    expect((split[1] ?? 0) + (split[2] ?? 0) + (split[3] ?? 0) + (split[4] ?? 0)).toBe(9500);
+    const oddSplit = splitSalaryIntoFour(10001, [1, 2, 3, 4]);
+    expect((oddSplit[1] ?? 0) + (oddSplit[2] ?? 0) + (oddSplit[3] ?? 0) + (oddSplit[4] ?? 0)).toBe(10001);
+    expect(fourWeekRange(1, 31)).toEqual({ from: 1, to: 7 });
+    expect(fourWeekRange(2, 31)).toEqual({ from: 8, to: 14 });
+    expect(fourWeekRange(3, 31)).toEqual({ from: 15, to: 21 });
+    expect(fourWeekRange(4, 31)).toEqual({ from: 22, to: 31 });
   });
 });

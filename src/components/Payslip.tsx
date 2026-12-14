@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import logo from "@/assets/Group-3.png";
@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button";
 import { fmtDate, fmtMonth, inr, todayISO } from "@/lib/calc";
 import type { Lang } from "@/lib/payslipLabels";
 import type { AdvanceLine, EmergencyLine, LeaveLine } from "@/services/payrollService";
+
+export type PayslipLang = Lang | "bilingual";
 
 export type SlipData = {
   month: string;
@@ -35,10 +37,11 @@ export type SlipData = {
   leaveLines: LeaveLine[];
   status: "draft" | "published" | "paid";
   paidOn: string | null;
+  weekSplits?: [number | null, number | null, number | null, number | null];
 };
 
 // Weekly slip: same layout as the monthly slip, but the salary is never printed.
-// Cumulative: week 2 = weeks 1+2, week 3 = weeks 1+2+3, week 4 = whole month.
+// Cumulative: week 2 = weeks 1+2, week 3 = weeks 1+2+3.
 // Total = PF + leave (whole month) + emergency repayment + money received (day 1 to the end of that week).
 export type WeeklySlipData = {
   month: string;
@@ -65,7 +68,7 @@ export type WeeklySlipData = {
 const th =
   "border border-neutral-300 bg-neutral-100 px-3 py-1.5 text-left text-[11px] font-semibold uppercase tracking-wide text-black";
 const td = "border border-neutral-300 px-3 py-1.5 text-black";
-const detail = "border border-neutral-300 px-3 py-1 pl-8 text-xs text-neutral-600";
+const detail = "border border-neutral-300 px-3 py-1 pl-7 text-xs text-neutral-600";
 
 // Inline styles beat the global `thead th { color: primary-foreground }` rule and html2canvas quirks.
 const thStyle = { color: "#000", backgroundColor: "#f5f5f5" } as const;
@@ -111,7 +114,7 @@ const signed = (n: number) => (n < 0 ? `-${inr(Math.abs(n))}` : inr(n));
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
 /* ------------------------------------------------------------------ */
-/* Labels (English / Tamil)                                            */
+/* Labels (English / Tamil / Bilingual)                                */
 /* ------------------------------------------------------------------ */
 
 type Dict = {
@@ -121,6 +124,7 @@ type Dict = {
   weekLabel: (n: number) => string;
   generated: string;
   employee: string;
+  role: string;
   phone: string;
   payPeriod: string;
   earnings: string;
@@ -128,6 +132,7 @@ type Dict = {
   amount: string;
   baseMonthly: string;
   partMonth: (d: number, n: number) => string;
+  splitTitle: string;
   pf: string;
   leave: (f: number, h: number) => string;
   full: string;
@@ -168,14 +173,16 @@ const T: Record<Lang, Dict> = {
     weekLabel: (n) => `Week ${n}`,
     generated: "Generated",
     employee: "Employee",
+    role: "Role",
     phone: "Phone",
     payPeriod: "Pay period",
     earnings: "Earnings",
-    deductions: "Reduction",
+    deductions: "Deductions",
     amount: "Amount",
     baseMonthly: "Base monthly salary",
     partMonth: (d, n) => `Salary for ${d} of ${n} days`,
-    pf: "Deduction",
+    splitTitle: "4-Week Payment Split",
+    pf: "PF Deduction",
     leave: (f, h) => `Leave (${f} full day, ${h} half day)`,
     full: "Full",
     half: "Half",
@@ -214,14 +221,16 @@ const T: Record<Lang, Dict> = {
     weekLabel: (n) => `வாரம் ${n}`,
     generated: "உருவாக்கிய தேதி",
     employee: "பணியாளர்",
+    role: "பதவி",
     phone: "தொலைபேசி",
     payPeriod: "சம்பளக் காலம்",
     earnings: "வருமானம்",
-    deductions: "குறைப்பு",
+    deductions: "பிடித்தம் / குறைப்பு",
     amount: "தொகை",
     baseMonthly: "அடிப்படை மாத சம்பளம்",
     partMonth: (d, n) => `${n} நாட்களில் ${d} நாட்களுக்கான சம்பளம்`,
-    pf: "பிடித்தம்",
+    splitTitle: "4 வார சம்பளப் பிரிவு",
+    pf: "PF பிடித்தம்",
     leave: (f, h) => `விடுப்பு (${f} முழு நாள், ${h} அரை நாள்)`,
     full: "முழு",
     half: "அரை",
@@ -255,31 +264,107 @@ const T: Record<Lang, Dict> = {
   },
 };
 
+function makeBilingualDict(): Dict {
+  const en = T.en;
+  const ta = T.ta;
+  return {
+    tagline: `${en.tagline} · ${ta.tagline}`,
+    payslip: `${en.payslip} / ${ta.payslip}`,
+    weekly: `${en.weekly} / ${ta.weekly}`,
+    weekLabel: (n) => `${en.weekLabel(n)} / ${ta.weekLabel(n)}`,
+    generated: `${en.generated} / ${ta.generated}`,
+    employee: `${en.employee} / ${ta.employee}`,
+    role: `${en.role} / ${ta.role}`,
+    phone: `${en.phone} / ${ta.phone}`,
+    payPeriod: `${en.payPeriod} / ${ta.payPeriod}`,
+    earnings: `${en.earnings} / ${ta.earnings}`,
+    deductions: `${en.deductions} / ${ta.deductions}`,
+    amount: `${en.amount} / ${ta.amount}`,
+    baseMonthly: `${en.baseMonthly} / ${ta.baseMonthly}`,
+    partMonth: (d, n) => `${en.partMonth(d, n)} (${ta.partMonth(d, n)})`,
+    splitTitle: `${en.splitTitle} / ${ta.splitTitle}`,
+    pf: `${en.pf} / ${ta.pf}`,
+    leave: (f, h) => `${en.leave(f, h)} · ${ta.leave(f, h)}`,
+    full: `${en.full}/${ta.full}`,
+    half: `${en.half}/${ta.half}`,
+    advances: `${en.advances} / ${ta.advances}`,
+    noAdvances: `${en.noAdvances} · ${ta.noAdvances}`,
+    receivedSoFar: `${en.receivedSoFar} / ${ta.receivedSoFar}`,
+    noReceived: `${en.noReceived} · ${ta.noReceived}`,
+    emergency: `${en.emergency} / ${ta.emergency}`,
+    noEmergency: `${en.noEmergency} · ${ta.noEmergency}`,
+    emergencyLine: (total, given, bal) =>
+      `${en.emergencyLine(total, given, bal)} | ${ta.emergencyLine(total, given, bal)}`,
+    paused: `${en.paused} / ${ta.paused}`,
+    carry: `${en.carry} / ${ta.carry}`,
+    carryDetail: `${en.carryDetail} · ${ta.carryDetail}`,
+    shortfallNote: (amt) => `${en.shortfallNote(amt)} (${ta.shortfallNote(amt)})`,
+    net: `${en.net} / ${ta.net}`,
+    weekTotal: `${en.weekTotal} / ${ta.weekTotal}`,
+    weekNote: (from, to) => `${en.weekNote(from, to)} · ${ta.weekNote(from, to)}`,
+    status: `${en.status} / ${ta.status}`,
+    paidOn: (d) => `${en.paidOn(d)} · ${ta.paidOn(d)}`,
+    pending: `${en.pending} · ${ta.pending}`,
+    preview: `${en.preview} · ${ta.preview}`,
+    empSign: `${en.empSign} / ${ta.empSign}`,
+    authSign: `${en.authSign} / ${ta.authSign}`,
+    system: `${en.system} · ${ta.system}`,
+    slipOne: `${en.slipOne} / ${ta.slipOne}`,
+    slipMany: (n) => `${en.slipMany(n)} / ${ta.slipMany(n)}`,
+    print: `${en.print} / ${ta.print}`,
+    close: `${en.close} / ${ta.close}`,
+    language: `${en.language} / ${ta.language}`,
+  };
+}
+
+const BILINGUAL_DICT = makeBilingualDict();
+
+function dictFor(lang: PayslipLang): Dict {
+  if (lang === "bilingual") return BILINGUAL_DICT;
+  return T[lang];
+}
+
 /* ------------------------------------------------------------------ */
 /* Date and month formatting in the chosen language                    */
 /* ------------------------------------------------------------------ */
 
-function formatters(lang: Lang) {
+function formatters(lang: PayslipLang) {
   const toDate = (iso: string) => new Date(`${iso.slice(0, 10)}T00:00:00`);
 
-  const date = (iso: string | null | undefined) => {
-    if (!iso) return "—";
-    if (lang === "en") return fmtDate(iso);
+  const taDate = (iso: string) => {
     const d = toDate(iso);
     return Number.isNaN(d.getTime())
       ? fmtDate(iso)
       : d.toLocaleDateString("ta-IN", { day: "2-digit", month: "short", year: "numeric" });
   };
 
-  const month = (ym: string) => {
-    if (lang === "en") return fmtMonth(ym);
+  const taMonth = (ym: string) => {
     const d = new Date(`${ym}-01T00:00:00`);
     return Number.isNaN(d.getTime())
       ? fmtMonth(ym)
       : d.toLocaleDateString("ta-IN", { month: "long", year: "numeric" });
   };
 
-  return { date, month };
+  const date = (iso: string | null | undefined) => {
+    if (!iso) return "—";
+    if (lang === "en") return fmtDate(iso);
+    if (lang === "ta") return taDate(iso);
+    return fmtDate(iso);
+  };
+
+  const statusDate = (iso: string | null | undefined) => {
+    if (!iso) return "—";
+    if (lang === "bilingual") return `${fmtDate(iso)} (${taDate(iso)})`;
+    return date(iso);
+  };
+
+  const month = (ym: string) => {
+    if (lang === "en") return fmtMonth(ym);
+    if (lang === "ta") return taMonth(ym);
+    return `${fmtMonth(ym)} / ${taMonth(ym)}`;
+  };
+
+  return { date, statusDate, month };
 }
 
 type Fmt = ReturnType<typeof formatters>;
@@ -289,11 +374,12 @@ type Fmt = ReturnType<typeof formatters>;
 /* monthly and weekly payslips always look exactly the same.           */
 /* ------------------------------------------------------------------ */
 
-function SheetFrame({ lang, children }: { lang: Lang; children: ReactNode }) {
+function SheetFrame({ lang, children }: { lang: PayslipLang; children: ReactNode }) {
   return (
     <article
-      lang={lang === "ta" ? "ta" : "en"}
-      className="payslip-sheet mx-auto mb-4 max-w-[800px] bg-white p-8 text-[13px] text-black shadow-lg"
+      lang={lang === "ta" ? "ta" : lang === "bilingual" ? "ta-Latn" : "en"}
+      data-payslip-lang={lang}
+      className="payslip-sheet mx-auto mb-4 max-w-[800px] border border-neutral-300 bg-white p-7 text-[12.5px] leading-snug text-black shadow-lg"
     >
       {children}
     </article>
@@ -312,48 +398,88 @@ function SheetHeader({
   generated: string;
 }) {
   return (
-    <div className="flex items-start justify-between border-b-2 border-black pb-3">
+    <div className="flex items-start justify-between gap-4 border-b-2 border-black pb-3">
       <div className="brand-print">
         <div className="flex items-center gap-3">
-          <img src={blackLogo ?? logo} alt="Maayon Groups" className="h-12 w-auto shrink-0 object-contain" />
+          <img
+            src={blackLogo ?? logo}
+            alt="Maayon Groups"
+            className="h-11 w-auto shrink-0 object-contain"
+          />
           <div className="leading-tight">
-            <div className="text-xl font-bold text-black" style={{ fontFamily: "'El Messiri', serif" }}>
+            <div
+              className="text-xl font-bold text-black"
+              style={{ fontFamily: "'El Messiri', serif" }}
+            >
               Maayon Groups
             </div>
-            <div className="text-xs font-semibold text-black" style={{ fontFamily: "'Manrope', sans-serif" }}>
+            <div
+              className="text-xs font-semibold text-black"
+              style={{ fontFamily: "'Manrope', sans-serif" }}
+            >
               Krishna Traders
             </div>
           </div>
         </div>
-        <div className="mt-1 text-xs text-neutral-600">{t.tagline}</div>
+        <div className="mt-1 text-[11px] text-neutral-600">{t.tagline}</div>
       </div>
       <div className="text-right text-black">
-        <div className="text-lg font-bold uppercase tracking-wide">{title}</div>
-        <div className="font-medium">{subtitle}</div>
-        <div className="text-xs text-neutral-600">
-          {t.generated} {generated}
+        <div className="text-base font-bold uppercase">{title}</div>
+        <div className="mt-0.5 font-semibold">{subtitle}</div>
+        <div className="mt-0.5 text-[11px] text-neutral-600">
+          {t.generated}: {generated}
         </div>
       </div>
     </div>
   );
 }
 
-// Name, phone and pay period stacked on the left
-function EmployeeInfo({ t, name, phone, period }: { t: Dict; name: string; phone: string; period: string }) {
+function EmployeeInfo({
+  t,
+  name,
+  role,
+  phone,
+  period,
+  statusText,
+  isPaid,
+}: {
+  t: Dict;
+  name: string;
+  role?: string;
+  phone: string;
+  period: string;
+  statusText?: string;
+  isPaid?: boolean;
+}) {
   return (
-    <div className="mt-4 flex flex-col items-start gap-1 text-black">
+    <div className="mt-3.5 grid grid-cols-1 gap-x-6 gap-y-1.5 rounded border border-neutral-300 bg-neutral-50 px-3.5 py-2.5 text-xs text-black sm:grid-cols-2">
       <div>
         <span className="text-neutral-600">{t.employee}: </span>
-        <b>{name}</b>
+        <b className="text-[13px]">{name}</b>
+        {role ? <span className="text-neutral-600"> ({role})</span> : null}
       </div>
       <div>
         <span className="text-neutral-600">{t.phone}: </span>
-        {phone || "—"}
+        <span>{phone || "—"}</span>
       </div>
       <div>
         <span className="text-neutral-600">{t.payPeriod}: </span>
-        {period}
+        <span>{period}</span>
       </div>
+      {statusText && (
+        <div>
+          <span className="text-neutral-600">{t.status}: </span>
+          <span
+            className={
+              isPaid
+                ? "inline-block rounded border border-black px-1.5 py-0.2 font-semibold text-black"
+                : "font-medium text-neutral-700"
+            }
+          >
+            {statusText}
+          </span>
+        </div>
+      )}
     </div>
   );
 }
@@ -361,7 +487,7 @@ function EmployeeInfo({ t, name, phone, period }: { t: Dict; name: string; phone
 function AmountTable({
   heading,
   amountLabel,
-  className = "mt-4",
+  className = "mt-3.5",
   children,
 }: {
   heading: string;
@@ -401,7 +527,9 @@ function MainRow({
   return (
     <tr>
       <td className={td}>{label}</td>
-      <td className={`${td} text-right${bold ? " font-semibold" : ""}`}>{minus ? `− ${amount}` : amount}</td>
+      <td className={`${td} text-right tabular-nums whitespace-nowrap${bold ? " font-semibold" : ""}`}>
+        {minus ? `− ${amount}` : amount}
+      </td>
     </tr>
   );
 }
@@ -422,7 +550,7 @@ function DetailRow({ label, amount }: { label: string; amount: string }) {
   return (
     <tr>
       <td className={detail}>{label}</td>
-      <td className={`${detail} text-right`}>{amount}</td>
+      <td className={`${detail} text-right tabular-nums whitespace-nowrap`}>{amount}</td>
     </tr>
   );
 }
@@ -475,14 +603,28 @@ function MoneyRows({
         <NoteRow>{empty}</NoteRow>
       ) : (
         lines.map((l) => (
-          <DetailRow key={l.id} label={`${f.date(l.date)}${l.note ? ` · ${l.note}` : ""}`} amount={inr(l.amount)} />
+          <DetailRow
+            key={l.id}
+            label={`${f.date(l.date)}${l.note ? ` · ${l.note}` : ""}`}
+            amount={inr(l.amount)}
+          />
         ))
       )}
     </>
   );
 }
 
-function EmergencyRows({ t, f, total, lines }: { t: Dict; f: Fmt; total: number; lines: EmergencyLine[] }) {
+function EmergencyRows({
+  t,
+  f,
+  total,
+  lines,
+}: {
+  t: Dict;
+  f: Fmt;
+  total: number;
+  lines: EmergencyLine[];
+}) {
   return (
     <>
       <MainRow label={t.emergency} amount={inr(total)} minus />
@@ -504,9 +646,9 @@ function EmergencyRows({ t, f, total, lines }: { t: Dict; f: Fmt; total: number;
 // The big boxed line at the bottom (net salary / total reduction)
 function TotalBox({ label, value }: { label: string; value: string }) {
   return (
-    <div className="mt-4 flex items-center justify-between border-2 border-black px-4 py-3 text-black">
-      <span className="text-base font-bold uppercase tracking-wide">{label}</span>
-      <span className="text-xl font-bold">{value}</span>
+    <div className="mt-3.5 flex items-center justify-between border-2 border-black bg-neutral-50 px-4 py-2.5 text-black">
+      <span className="text-sm font-bold uppercase">{label}</span>
+      <span className="text-lg font-bold tabular-nums">{value}</span>
     </div>
   );
 }
@@ -514,11 +656,11 @@ function TotalBox({ label, value }: { label: string; value: string }) {
 function SheetFooter({ t }: { t: Dict }) {
   return (
     <>
-      <div className="mt-14 grid grid-cols-2 gap-16 text-center text-xs text-black">
-        <div className="border-t border-black pt-1">{t.empSign}</div>
-        <div className="border-t border-black pt-1">{t.authSign}</div>
+      <div className="mt-10 grid grid-cols-2 gap-14 text-center text-xs text-black">
+        <div className="border-t border-black pt-1.5">{t.empSign}</div>
+        <div className="border-t border-black pt-1.5">{t.authSign}</div>
       </div>
-      <div className="mt-6 text-center text-[10px] text-neutral-500">{t.system}</div>
+      <div className="mt-4 text-center text-[10px] text-neutral-500">{t.system}</div>
     </>
   );
 }
@@ -527,24 +669,40 @@ function SheetFooter({ t }: { t: Dict }) {
 /* Monthly payslip                                                     */
 /* ------------------------------------------------------------------ */
 
-export function Sheet({ s, lang }: { s: SlipData; lang: Lang }) {
-  const t = T[lang];
+export function Sheet({ s, lang }: { s: SlipData; lang: PayslipLang }) {
+  const t = dictFor(lang);
   const f = formatters(lang);
   const first = `${s.month}-01`;
   const last = `${s.month}-${pad2(s.monthDays)}`;
 
   const statusText =
-    s.status === "paid" ? t.paidOn(f.date(s.paidOn)) : s.status === "published" ? t.pending : t.preview;
+    s.status === "paid"
+      ? t.paidOn(f.statusDate(s.paidOn))
+      : s.status === "published"
+        ? t.pending
+        : t.preview;
 
   return (
     <SheetFrame lang={lang}>
-      <SheetHeader t={t} title={t.payslip} subtitle={f.month(s.month)} generated={f.date(todayISO())} />
-      <EmployeeInfo t={t} name={s.name} phone={s.phone} period={`${f.date(first)} – ${f.date(last)}`} />
+      <SheetHeader
+        t={t}
+        title={t.payslip}
+        subtitle={f.month(s.month)}
+        generated={f.date(todayISO())}
+      />
+      <EmployeeInfo
+        t={t}
+        name={s.name}
+        role={s.role}
+        phone={s.phone}
+        period={`${f.date(first)} – ${f.date(last)}`}
+        statusText={statusText}
+        isPaid={s.status === "paid"}
+      />
 
       {/* Earnings */}
-      <AmountTable heading={t.earnings} amountLabel={t.amount} className="mt-5">
+      <AmountTable heading={t.earnings} amountLabel={t.amount} className="mt-3.5">
         <MainRow label={t.baseMonthly} amount={inr(s.baseSalary)} bold />
-        {/* Only for a part month, where the payable amount differs from the base salary */}
         {s.eligibleDays !== s.monthDays && (
           <MainRow label={t.partMonth(s.eligibleDays, s.monthDays)} amount={inr(s.eligibleBase)} bold />
         )}
@@ -553,7 +711,14 @@ export function Sheet({ s, lang }: { s: SlipData; lang: Lang }) {
       {/* Reduction */}
       <AmountTable heading={t.deductions} amountLabel={t.amount}>
         <MainRow label={t.pf} amount={inr(s.pf)} minus />
-        <LeaveRows t={t} f={f} full={s.fullLeave} half={s.halfLeave} amount={s.leaveDeduction} lines={s.leaveLines} />
+        <LeaveRows
+          t={t}
+          f={f}
+          full={s.fullLeave}
+          half={s.halfLeave}
+          amount={s.leaveDeduction}
+          lines={s.leaveLines}
+        />
         <MoneyRows
           f={f}
           label={t.advances}
@@ -570,14 +735,29 @@ export function Sheet({ s, lang }: { s: SlipData; lang: Lang }) {
         )}
       </AmountTable>
 
+      {s.weekSplits && (
+        <div className="mt-3 rounded border border-neutral-300 bg-neutral-50 px-3 py-2">
+          <div className="mb-1.5 text-[11px] font-semibold uppercase text-neutral-700">
+            {t.splitTitle}
+          </div>
+          <div className="grid grid-cols-4 gap-2 text-center text-xs">
+            {([0, 1, 2, 3] as const).map((idx) => (
+              <div key={idx} className="rounded border border-neutral-300 bg-white px-2 py-1">
+                <div className="text-[10px] text-neutral-600">{t.weekLabel(idx + 1)}</div>
+                <div className="font-semibold tabular-nums">
+                  {s.weekSplits![idx] == null ? "—" : inr(s.weekSplits![idx]!)}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <TotalBox label={t.net} value={signed(s.netSalary - s.shortfall)} />
 
       {s.shortfall > 0 && (
         <div className="mt-2 text-xs font-medium text-black">{t.shortfallNote(inr(s.shortfall))}</div>
       )}
-      <div className="mt-2 text-xs text-neutral-600">
-        {t.status}: {statusText}
-      </div>
 
       <SheetFooter t={t} />
     </SheetFrame>
@@ -588,8 +768,8 @@ export function Sheet({ s, lang }: { s: SlipData; lang: Lang }) {
 /* Weekly payslip: same layout as the monthly one, salary never shown  */
 /* ------------------------------------------------------------------ */
 
-export function WeeklySheet({ s, lang }: { s: WeeklySlipData; lang: Lang }) {
-  const t = T[lang];
+export function WeeklySheet({ s, lang }: { s: WeeklySlipData; lang: PayslipLang }) {
+  const t = dictFor(lang);
   const f = formatters(lang);
   const day = (n: number) => f.date(`${s.month}-${pad2(n)}`);
 
@@ -601,13 +781,32 @@ export function WeeklySheet({ s, lang }: { s: WeeklySlipData; lang: Lang }) {
         subtitle={`${t.weekLabel(s.week)} · ${f.month(s.month)}`}
         generated={f.date(todayISO())}
       />
-      <EmployeeInfo t={t} name={s.name} phone={s.phone} period={`${day(s.fromDay)} – ${day(s.toDay)}`} />
+      <EmployeeInfo
+        t={t}
+        name={s.name}
+        role={s.role}
+        phone={s.phone}
+        period={`${day(s.fromDay)} – ${day(s.toDay)}`}
+      />
 
       {/* Reduction */}
-      <AmountTable heading={t.deductions} amountLabel={t.amount} className="mt-5">
+      <AmountTable heading={t.deductions} amountLabel={t.amount} className="mt-3.5">
         <MainRow label={t.pf} amount={inr(s.pf)} minus />
-        <LeaveRows t={t} f={f} full={s.fullLeave} half={s.halfLeave} amount={s.leaveDeduction} lines={s.leaveLines} />
-        <MoneyRows f={f} label={t.receivedSoFar} empty={t.noReceived} total={s.gotTotal} lines={s.gotLines} />
+        <LeaveRows
+          t={t}
+          f={f}
+          full={s.fullLeave}
+          half={s.halfLeave}
+          amount={s.leaveDeduction}
+          lines={s.leaveLines}
+        />
+        <MoneyRows
+          f={f}
+          label={t.receivedSoFar}
+          empty={t.noReceived}
+          total={s.gotTotal}
+          lines={s.gotLines}
+        />
         <EmergencyRows t={t} f={f} total={s.emergencyDeduction} lines={s.emergencyLines} />
       </AmountTable>
 
@@ -621,15 +820,15 @@ export function WeeklySheet({ s, lang }: { s: WeeklySlipData; lang: Lang }) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Payslip window with its own English / Tamil switch                  */
+/* Payslip window with English / Tamil / Bilingual switch              */
 /* ------------------------------------------------------------------ */
 
 const LANG_KEY = "payslip-lang";
 
-function savedLang(): Lang | null {
+function savedLang(): PayslipLang | null {
   try {
     const v = localStorage.getItem(LANG_KEY);
-    return v === "en" || v === "ta" ? v : null;
+    return v === "en" || v === "ta" || v === "bilingual" ? v : null;
   } catch {
     return null;
   }
@@ -640,33 +839,60 @@ export function Payslip({
   weekly = [],
   onClose,
   lang,
+  autoPrint = false,
 }: {
   slips?: SlipData[];
   weekly?: WeeklySlipData[];
   onClose: () => void;
-  lang?: Lang;
+  lang?: PayslipLang;
+  autoPrint?: boolean;
 }) {
-  // Start with the language the page asked for, else the last one chosen here, else English
-  const [current, setCurrent] = useState<Lang>(() => lang ?? savedLang() ?? "en");
+  // Start with the language the page asked for, else the last one chosen here, else bilingual
+  const [current, setCurrent] = useState<PayslipLang>(() => lang ?? savedLang() ?? "bilingual");
   useEffect(() => {
     if (lang) setCurrent(lang);
   }, [lang]);
 
-  const choose = (l: Lang) => {
+  const choose = (l: PayslipLang) => {
     setCurrent(l);
     try {
       localStorage.setItem(LANG_KEY, l);
     } catch {
-      /* storage not available: the choice still applies until the window closes */
+      /* storage not available */
     }
   };
 
-  const t = T[current];
+  const t = dictFor(current);
   const count = slips.length + weekly.length;
-  const [, setReady] = useState(false);
+  const [logoReady, setLogoReady] = useState(false);
+  const printedRef = useRef(false);
+
   useEffect(() => {
-    void prepareLogo().then(() => setReady(true));
+    void prepareLogo().then(() => setLogoReady(true));
   }, []);
+
+  useEffect(() => {
+    if (!autoPrint || !logoReady || printedRef.current || count === 0) return;
+    printedRef.current = true;
+    let cancelled = false;
+    const run = async () => {
+      try {
+        await document.fonts.ready;
+      } catch {
+        /* ignore font check error */
+      }
+      if (cancelled) return;
+      requestAnimationFrame(() => {
+        setTimeout(() => {
+          if (!cancelled) window.print();
+        }, 180);
+      });
+    };
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [autoPrint, logoReady, count]);
 
   return createPortal(
     <div className="payslip-portal fixed inset-0 z-50 overflow-y-auto bg-black/60 p-4">
@@ -674,7 +900,11 @@ export function Payslip({
         @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Tamil:wght@400;500;600;700&display=swap');
 
         /* Force readable colours on the sheet, on screen and in print */
-        .payslip-sheet { color: #000; background: #fff; }
+        .payslip-sheet {
+          color: #000;
+          background: #fff;
+          font-family: 'Manrope', 'Noto Sans Tamil', 'Latha', 'Nirmala UI', sans-serif;
+        }
         .payslip-sheet .brand-print,
         .payslip-sheet .brand-print * { color: #000; }
         .payslip-sheet .brand-print .text-neutral-600 { color: #525252; }
@@ -683,39 +913,59 @@ export function Payslip({
           print-color-adjust: exact;
         }
 
-        .payslip-sheet[lang="ta"] { font-family: 'Noto Sans Tamil', 'Latha', 'Nirmala UI', sans-serif; }
-        .payslip-sheet[lang="ta"] * { letter-spacing: normal !important; text-transform: none !important; }
+        .payslip-sheet[data-payslip-lang="ta"] *,
+        .payslip-sheet[data-payslip-lang="bilingual"] * {
+          letter-spacing: normal !important;
+          text-transform: none !important;
+        }
 
         @media print {
           body > *:not(.payslip-portal) { display: none !important; }
           .payslip-portal { position: static !important; background: none !important; padding: 0 !important; overflow: visible !important; display: block !important; }
           .no-print { display: none !important; }
-          .payslip-sheet { box-shadow: none !important; margin: 0 !important; max-width: none !important; padding: 0 !important; break-after: page; page-break-after: always; break-inside: avoid; }
+          .payslip-sheet {
+            border: 1px solid #a3a3a3 !important;
+            box-shadow: none !important;
+            margin: 0 !important;
+            max-width: none !important;
+            padding: 8mm !important;
+            break-after: page;
+            page-break-after: always;
+            break-inside: avoid;
+          }
           .payslip-sheet:last-of-type { break-after: auto; page-break-after: auto; }
-          @page { size: A4; margin: 14mm; }
+          @page { size: A4; margin: 10mm; }
         }
       `}</style>
 
       <div className="no-print mx-auto mb-3 flex max-w-[800px] flex-wrap items-center justify-between gap-2">
-        <span className="text-sm font-medium text-white">{count === 1 ? t.slipOne : t.slipMany(count)}</span>
+        <span className="text-sm font-medium text-white">
+          {count === 1 ? t.slipOne : t.slipMany(count)}
+        </span>
         <div className="flex flex-wrap items-center gap-2">
-          {/* English / Tamil switch */}
+          {/* English / Tamil / Bilingual switch */}
           <div
             role="group"
             aria-label={t.language}
             className="flex overflow-hidden rounded-md border border-white/40 bg-white/10"
           >
-            {(["en", "ta"] as const).map((l) => (
+            {(
+              [
+                ["bilingual", "English + தமிழ்"],
+                ["en", "English"],
+                ["ta", "தமிழ்"],
+              ] as const
+            ).map(([l, label]) => (
               <button
                 key={l}
                 type="button"
                 onClick={() => choose(l)}
                 aria-pressed={current === l}
-                className={`px-3 py-1.5 text-sm font-medium transition-colors ${
+                className={`px-3 py-1.5 text-sm font-medium transition-colors cursor-pointer ${
                   current === l ? "bg-white text-black" : "text-white hover:bg-white/20"
                 }`}
               >
-                {l === "en" ? "English" : "தமிழ்"}
+                {label}
               </button>
             ))}
           </div>
