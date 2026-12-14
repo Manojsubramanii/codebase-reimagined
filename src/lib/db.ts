@@ -7,6 +7,8 @@ import type { DB, Role } from "./types";
  */
 const KEY = "maayon_hr_db_v1";
 const SESSION_KEY = "maayon_hr_session";
+const SESSION_EXPIRES_KEY = "maayon_hr_session_expires_at";
+export const SESSION_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes
 
 const empty = (): DB => ({
   version: 1,
@@ -85,11 +87,47 @@ async function hash(password: string, salt: string) {
   return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+function readRawSession(): { id: string | null; storage: Storage | null } {
+  if (typeof window === "undefined") return { id: null, storage: null };
+  const ss = sessionStorage.getItem(SESSION_KEY);
+  if (ss) return { id: ss, storage: sessionStorage };
+  const ls = localStorage.getItem(SESSION_KEY);
+  if (ls) return { id: ls, storage: localStorage };
+  return { id: null, storage: null };
+}
+
+export function isSessionExpired(now = Date.now()): boolean {
+  if (typeof window === "undefined") return false;
+  const { id, storage } = readRawSession();
+  if (!id || !storage) return false;
+  const rawExp = storage.getItem(SESSION_EXPIRES_KEY);
+  if (!rawExp) return false;
+  const exp = Number(rawExp);
+  return Number.isFinite(exp) && now > exp;
+}
+
+export function touchSession(now = Date.now()): void {
+  if (typeof window === "undefined") return;
+  const { id, storage } = readRawSession();
+  if (!id || !storage) return;
+  storage.setItem(SESSION_EXPIRES_KEY, String(now + SESSION_TIMEOUT_MS));
+}
+
 // The session lives in localStorage when "Remember me" is ticked (survives closing
 // the browser) and in sessionStorage when it is not (gone when the tab closes).
+// Either way, the session expires automatically after 30 minutes of inactivity.
 export function getSession(): string | null {
   if (typeof window === "undefined") return null;
-  return sessionStorage.getItem(SESSION_KEY) ?? localStorage.getItem(SESSION_KEY);
+  const { id, storage } = readRawSession();
+  if (!id || !storage) return null;
+  if (isSessionExpired()) {
+    signOut();
+    return null;
+  }
+  if (!storage.getItem(SESSION_EXPIRES_KEY)) {
+    storage.setItem(SESSION_EXPIRES_KEY, String(Date.now() + SESSION_TIMEOUT_MS));
+  }
+  return id;
 }
 export function currentUser() {
   const id = getSession();
@@ -114,18 +152,22 @@ export async function createOwner(name: string, email: string, password: string)
     { action: "Owner account created", detail: name },
   );
   localStorage.setItem(SESSION_KEY, id);
+  localStorage.setItem(SESSION_EXPIRES_KEY, String(Date.now() + SESSION_TIMEOUT_MS));
 }
 
 export async function signIn(email: string, password: string) {
   const u = load().users.find((x) => x.email === email.toLowerCase());
   if (!u || (await hash(password, u.salt)) !== u.passwordHash) throw new Error("Wrong email or password.");
   localStorage.setItem(SESSION_KEY, u.id);
+  localStorage.setItem(SESSION_EXPIRES_KEY, String(Date.now() + SESSION_TIMEOUT_MS));
   listeners.forEach((l) => l());
 }
 
 export function signOut() {
   localStorage.removeItem(SESSION_KEY);
+  localStorage.removeItem(SESSION_EXPIRES_KEY);
   sessionStorage.removeItem(SESSION_KEY);
+  sessionStorage.removeItem(SESSION_EXPIRES_KEY);
   listeners.forEach((l) => l());
 }
 
@@ -171,7 +213,9 @@ export function startSession(
   const keep = remember ? localStorage : sessionStorage;
   const drop = remember ? sessionStorage : localStorage;
   keep.setItem(SESSION_KEY, profile.uid);
+  keep.setItem(SESSION_EXPIRES_KEY, String(Date.now() + SESSION_TIMEOUT_MS));
   drop.removeItem(SESSION_KEY);
+  drop.removeItem(SESSION_EXPIRES_KEY);
   listeners.forEach((l) => l());
 }
 

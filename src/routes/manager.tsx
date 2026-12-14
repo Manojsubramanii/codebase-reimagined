@@ -9,9 +9,36 @@ import {
   setDoc,
   where,
 } from "firebase/firestore";
-import { CheckCircle2, LogOut, Search, XCircle } from "lucide-react";
+import {
+  CheckCircle2,
+  HandCoins,
+  IndianRupee,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Phone,
+  Search,
+  UserCheck,
+  Users,
+  Wallet,
+  XCircle,
+} from "lucide-react";
+import logo from "@/assets/Group-3.png";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { currentUser, signOut } from "@/lib/db";
+import { matchesName } from "@/lib/tamilSearch";
 import { fieldsFor, type SalarySettings } from "@/lib/types";
+import { cn } from "@/lib/utils";
 import { logoutUser } from "@/services/authService";
 import { useEmployees } from "@/services/employeeService";
 import { addAdvance, AdvanceLimitError } from "@/services/advanceService";
@@ -21,7 +48,6 @@ import {
   type ExpenseAccount,
   type ExpenseCategory,
 } from "@/services/expenseService";
-// @ts-ignore -- the JavaScript Firebase module has no declaration file.
 import { auth, db } from "@/lib/firebase";
 
 export const Route = createFileRoute("/manager")({
@@ -37,13 +63,14 @@ export const Route = createFileRoute("/manager")({
 });
 
 type WageMode = "daily" | "weekly";
-type ManagerTab = "wages" | "advances" | "expenses";
+type ManagerTab = "wages" | "advances" | "expenses" | "staff";
 
-// Only what this page needs. Phone, address, photo etc. are not kept here.
 type Employee = {
   id: string;
   name: string;
   role: string;
+  phone: string;
+  address: string;
   wageType: WageMode | null; // from the salary type set by the owner
   dailyRate: number | null;
   weeklyRate: number | null;
@@ -82,6 +109,16 @@ const en = {
   wages: "Wages",
   advances: "Advances",
   expenses: "Expenses",
+  staffDetails: "Staff Details",
+  staffSearchPlaceholder: "Search by staff name, phone or address",
+  staffCount: (n: number) => `${n} staff member${n === 1 ? "" : "s"}`,
+  staffNameCol: "Staff Name",
+  staffPhoneCol: "Staff Phone Number",
+  staffAddressCol: "Address",
+  noStaffMatch: (q: string) => `No staff matches "${q}".`,
+  ownerPortal: "Owner Portal",
+  hrPortal: "HR Portal",
+  menu: "Menu",
   logout: "Logout",
   language: "Language",
 
@@ -169,6 +206,16 @@ const ta: Dict = {
   wages: "ஊதியம்",
   advances: "முன்பணம்",
   expenses: "செலவுகள்",
+  staffDetails: "ஊழியர் விவரங்கள்",
+  staffSearchPlaceholder: "பெயர், தொலைபேசி அல்லது முகவரி மூலம் தேடுக",
+  staffCount: (n: number) => `${n} பணியாளர்கள்`,
+  staffNameCol: "பணியாளர் பெயர்",
+  staffPhoneCol: "தொலைபேசி எண்",
+  staffAddressCol: "முகவரி",
+  noStaffMatch: (q: string) => `"${q}" என்பதற்குப் பொருந்தும் பணியாளர் இல்லை.`,
+  ownerPortal: "உரிமையாளர் பக்கம்",
+  hrPortal: "HR பக்கம்",
+  menu: "பட்டியல்",
   logout: "வெளியேறு",
   language: "மொழி",
 
@@ -501,12 +548,31 @@ function ResultModal({
 /* Page                                                                 */
 /* ------------------------------------------------------------------ */
 
+function ManagerBrand({ small }: { small?: boolean }) {
+  return (
+    <div className="flex min-w-0 items-center gap-2.5">
+      <img
+        src={logo}
+        alt=""
+        className={cn("w-auto shrink-0 object-contain", small ? "h-8" : "h-10")}
+      />
+      <div className="min-w-0 leading-tight">
+        <div className={cn("truncate font-bold", small ? "text-sm" : "text-base")}>
+          Maayon Groups
+        </div>
+        <div className="truncate text-[11px] opacity-70">Krishna Traders</div>
+      </div>
+    </div>
+  );
+}
+
 function ManagerPage() {
   const navigate = useNavigate();
   const [tab, setTab] = useState<ManagerTab>("wages");
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
 
   // One shared, live employee list (current staff only; people who left are not included).
-  // The same list feeds the Wages and Advances tabs, so employees are read from the database only once.
   const { items, loading, error: loadError } = useEmployees();
 
   const employees = useMemo<Employee[]>(
@@ -516,6 +582,8 @@ function ManagerPage() {
           id: e.id,
           name: e.name || "Unnamed",
           role,
+          phone: e.phone || "",
+          address: e.address || "",
           wageType: wageTypeOf(s),
           dailyRate: toNum(s?.dailyRate),
           weeklyRate: toNum(s?.weeklyRate),
@@ -560,56 +628,164 @@ function ManagerPage() {
     lineHeight: isTa ? 1.65 : undefined,
   } as const;
 
+  const navItems: { id: ManagerTab; label: string; icon: typeof Wallet }[] = [
+    { id: "wages", label: t.wages, icon: Wallet },
+    { id: "advances", label: t.advances, icon: HandCoins },
+    { id: "expenses", label: t.expenses, icon: IndianRupee },
+    { id: "staff", label: t.staffDetails, icon: Users },
+  ];
+
   // The Expenses tab does not need the employee list, so employee loading/errors only matter on the other tabs.
   const needsEmployees = tab !== "expenses";
   const errMsg = needsEmployees && loadError ? errText(loadErr(loadError), t) : "";
-  const heading = tab === "wages" ? t.wages : tab === "advances" ? t.advances : t.expenses;
+  const heading = navItems.find((n) => n.id === tab)?.label ?? t.wages;
+  const isOwner = !!currentUser()?.roles.includes("owner");
+
+  const renderNavList = (isCollapsed = false, onSelect?: () => void) => (
+    <nav className="flex flex-col gap-1" aria-label={t.manager}>
+      {navItems.map((item) => {
+        const Icon = item.icon;
+        const active = tab === item.id;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            title={item.label}
+            aria-current={active ? "page" : undefined}
+            onClick={() => {
+              setTab(item.id);
+              onSelect?.();
+            }}
+            className={cn(
+              "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-medium transition-colors cursor-pointer",
+              active
+                ? "bg-sidebar-primary text-sidebar-primary-foreground"
+                : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+            )}
+          >
+            <Icon className="size-5 shrink-0" />
+            {!isCollapsed && <span className="truncate">{item.label}</span>}
+          </button>
+        );
+      })}
+
+      {isOwner && (
+        <div className="mt-3 border-t border-sidebar-border pt-3 space-y-1">
+          <Link
+            to="/dashboard"
+            title={t.ownerPortal}
+            onClick={onSelect}
+            className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+          >
+            <LayoutDashboard className="size-5 shrink-0" />
+            {!isCollapsed && <span className="truncate">{t.ownerPortal}</span>}
+          </Link>
+          <Link
+            to="/hr"
+            title={t.hrPortal}
+            onClick={onSelect}
+            className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+          >
+            <UserCheck className="size-5 shrink-0" />
+            {!isCollapsed && <span className="truncate">{t.hrPortal}</span>}
+          </Link>
+        </div>
+      )}
+    </nav>
+  );
 
   return (
-    <div lang={lang} style={bodyStyle} className="min-h-screen bg-[#FBF3E6] pb-28 text-[#2B1A12]">
-      <div className="mx-auto max-w-3xl px-4 pt-6">
-        <div className="flex items-start justify-between gap-3">
+    <div lang={lang} style={bodyStyle} className="min-h-screen bg-[#FBF3E6] text-[#2B1A12] md:flex">
+      {/* Desktop collapsible sidebar (matching Owner AppShell) */}
+      <aside
+        className={cn(
+          "hidden md:flex sticky top-0 h-screen flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground p-3 transition-all shrink-0",
+          collapsed ? "w-[72px]" : "w-64",
+        )}
+      >
+        <div className="flex items-center justify-between px-2 py-3">
+          {collapsed ? (
+            <img src={logo} alt="MAAYON" className="h-8 w-8 object-contain object-left" />
+          ) : (
+            <ManagerBrand />
+          )}
+          <button
+            type="button"
+            onClick={() => setCollapsed((c) => !c)}
+            aria-label="Toggle sidebar"
+            className="rounded-md p-1.5 hover:bg-sidebar-accent cursor-pointer"
+          >
+            {collapsed ? <PanelLeftOpen className="size-5" /> : <PanelLeftClose className="size-5" />}
+          </button>
+        </div>
+
+        <div className="mt-2 flex-1 overflow-y-auto">{renderNavList(collapsed)}</div>
+
+        <button
+          type="button"
+          onClick={handleLogout}
+          title={t.logout}
+          className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium hover:bg-sidebar-accent cursor-pointer"
+        >
+          <LogOut className="size-5 shrink-0" />
+          {!collapsed && <span>{t.logout}</span>}
+        </button>
+      </aside>
+
+      {/* Mobile top bar */}
+      <header className="md:hidden sticky top-0 z-30 flex h-16 items-center justify-between border-b border-border bg-card px-4 text-primary">
+        <ManagerBrand small />
+        <div className="flex items-center gap-2">
+          <div
+            role="group"
+            aria-label={t.language}
+            className="inline-flex shrink-0 overflow-hidden rounded-lg border border-[#E3D5BE] bg-white text-xs font-semibold"
+          >
+            {(["ta", "en"] as Lang[]).map((l) => (
+              <button
+                key={l}
+                type="button"
+                aria-pressed={lang === l}
+                onClick={() => changeLang(l)}
+                className={`px-2.5 py-1.5 ${
+                  lang === l ? "bg-[#510A06] text-white" : "text-[#645B47] hover:bg-[#F5EBDA]"
+                }`}
+              >
+                {l === "ta" ? "தமிழ்" : "EN"}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => setMobileOpen(true)}
+            aria-label={t.menu}
+            className="rounded-md p-2 text-primary hover:bg-muted"
+          >
+            <Menu className="size-5" />
+          </button>
+        </div>
+      </header>
+
+      {/* Main content area */}
+      <main className="flex-1 min-w-0 px-4 pt-5 pb-28 md:p-8 md:pb-12 max-w-5xl md:mx-auto w-full">
+        <div className="mb-5 flex flex-wrap items-start justify-between gap-3 border-b border-[#E3D5BE] pb-4">
           <div>
             <p
-              className={`text-xs font-bold text-[#510A06] ${isTa ? "" : "tracking-[0.3em]"}`}
+              className={`text-xs font-bold text-[#510A06] ${isTa ? "" : "tracking-[0.25em]"}`}
               style={{ fontFamily: headingFont }}
             >
               {isTa ? "மாயோன்" : "MAAYON"} · {t.manager}
             </p>
             <h1
-              className="mt-1 text-3xl font-bold text-[#510A06]"
+              className="mt-1 text-2xl md:text-3xl font-bold text-[#510A06]"
               style={{ fontFamily: headingFont }}
             >
               {heading}
             </h1>
             <p className="mt-1 text-sm text-[#8A7A63]">{dateLabel}</p>
           </div>
-          <div className="flex flex-col items-end gap-2">
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              {currentUser()?.roles.includes("owner") && (
-                <>
-                  <Link
-                    to="/dashboard"
-                    className="rounded-lg border border-[#E3D5BE] bg-[#FFFBF5] px-3 py-2 text-xs font-semibold text-[#510A06] hover:bg-[#F5EBDA]"
-                  >
-                    Owner
-                  </Link>
-                  <Link
-                    to="/hr"
-                    className="rounded-lg border border-[#E3D5BE] bg-[#FFFBF5] px-3 py-2 text-xs font-semibold text-[#510A06] hover:bg-[#F5EBDA]"
-                  >
-                    HR
-                  </Link>
-                </>
-              )}
-              <button
-                onClick={handleLogout}
-                className="flex items-center gap-2 rounded-lg border border-[#E3D5BE] bg-[#FFFBF5] px-3 py-2 text-sm font-medium text-[#645B47] hover:bg-[#F5EBDA]"
-              >
-                <LogOut className="size-4" />
-                {t.logout}
-              </button>
-            </div>
+
+          <div className="hidden md:flex items-center gap-2">
             <div
               role="group"
               aria-label={t.language}
@@ -621,7 +797,7 @@ function ManagerPage() {
                   type="button"
                   aria-pressed={lang === l}
                   onClick={() => changeLang(l)}
-                  className={`px-3 py-2 ${
+                  className={`px-3 py-2 cursor-pointer ${
                     lang === l ? "bg-[#510A06] text-white" : "text-[#645B47] hover:bg-[#F5EBDA]"
                   }`}
                 >
@@ -630,18 +806,6 @@ function ManagerPage() {
               ))}
             </div>
           </div>
-        </div>
-
-        <div className="mt-5">
-          <Segmented
-            value={tab}
-            onChange={setTab}
-            options={[
-              { value: "wages", label: t.wages },
-              { value: "advances", label: t.advances },
-              { value: "expenses", label: t.expenses },
-            ]}
-          />
         </div>
 
         {errMsg && (
@@ -670,7 +834,60 @@ function ManagerPage() {
         )}
 
         {tab === "expenses" && <ExpensesTab t={t} lang={lang} />}
-      </div>
+
+        {tab === "staff" && !loading && !loadError && employees.length > 0 && (
+          <StaffDetailsTab employees={employees} t={t} />
+        )}
+      </main>
+
+      {/* Mobile bottom navigation bar for quick section switching */}
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 grid grid-cols-4 border-t border-border bg-card pb-[env(safe-area-inset-bottom)]">
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          const active = tab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setTab(item.id)}
+              className={cn(
+                "flex flex-col items-center gap-1 py-2.5 text-[11px] font-medium",
+                active ? "text-primary" : "text-muted-foreground",
+              )}
+            >
+              <Icon className="size-5" />
+              <span className="truncate max-w-full px-1">{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Mobile slide-out drawer */}
+      <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
+        <SheetContent
+          side="left"
+          className="w-[85%] max-w-xs bg-sidebar text-sidebar-foreground overflow-y-auto"
+        >
+          <SheetHeader>
+            <SheetTitle asChild>
+              <div>
+                <ManagerBrand />
+              </div>
+            </SheetTitle>
+          </SheetHeader>
+          <div className="px-3">{renderNavList(false, () => setMobileOpen(false))}</div>
+          <div className="px-3 pb-6 pt-2">
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium hover:bg-sidebar-accent"
+            >
+              <LogOut className="size-5" />
+              {t.logout}
+            </button>
+          </div>
+        </SheetContent>
+      </Sheet>
     </div>
   );
 }
@@ -1425,5 +1642,105 @@ function ExpensesTab({ t, lang }: { t: Dict; lang: Lang }) {
         onClose={closeResult}
       />
     </>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Tab 4: staff details (name, phone number, and address table)         */
+/* ------------------------------------------------------------------ */
+
+function StaffDetailsTab({ employees, t }: { employees: Employee[]; t: Dict }) {
+  const [search, setSearch] = useState("");
+
+  const visible = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return employees;
+    return employees.filter(
+      (e) =>
+        matchesName(e.name, search) ||
+        e.phone.toLowerCase().includes(q) ||
+        e.address.toLowerCase().includes(q) ||
+        e.role.toLowerCase().includes(q),
+    );
+  }, [employees, search]);
+
+  return (
+    <section className="rounded-xl border border-[#E8DCC8] bg-[#FFFBF5] shadow-sm overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E8DCC8] p-4">
+        <div className="flex items-center gap-2">
+          <Users className="size-5 text-[#510A06]" />
+          <h2 className="text-base font-bold text-[#510A06]">{t.staffDetails}</h2>
+          <span className="text-xs font-medium text-[#8A7A63]">
+            · {t.staffCount(visible.length)}
+          </span>
+        </div>
+
+        <div className="relative w-full sm:w-72">
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[#8A7A63]" />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={t.staffSearchPlaceholder}
+            aria-label={t.staffSearchPlaceholder}
+            className="h-10 w-full rounded-lg border border-[#E3D5BE] bg-white pl-9 pr-3 text-sm outline-none focus:border-[#C2A181]"
+          />
+        </div>
+      </div>
+
+      {visible.length === 0 ? (
+        <div className="p-8 text-center text-sm text-[#8A7A63]">
+          {t.noStaffMatch(search)}
+        </div>
+      ) : (
+        <Table>
+          <TableHeader>
+            <TableRow className="border-b-0 bg-primary hover:bg-primary">
+              <TableHead className="w-12 text-center text-xs font-semibold text-primary-foreground">
+                #
+              </TableHead>
+              <TableHead className="min-w-[180px] text-xs font-semibold text-primary-foreground">
+                {t.staffNameCol}
+              </TableHead>
+              <TableHead className="min-w-[150px] text-xs font-semibold text-primary-foreground">
+                {t.staffPhoneCol}
+              </TableHead>
+              <TableHead className="min-w-[240px] text-xs font-semibold text-primary-foreground">
+                {t.staffAddressCol}
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {visible.map((emp, idx) => (
+              <TableRow key={emp.id}>
+                <TableCell className="text-center text-xs font-medium text-[#8A7A63] tabular-nums">
+                  {idx + 1}
+                </TableCell>
+                <TableCell>
+                  <div className="font-semibold text-[#2B1A12]">{emp.name}</div>
+                  {emp.role && <div className="text-xs text-[#8A7A63]">{emp.role}</div>}
+                </TableCell>
+                <TableCell className="text-sm tabular-nums whitespace-nowrap">
+                  {emp.phone ? (
+                    <a
+                      href={`tel:${emp.phone}`}
+                      className="inline-flex items-center gap-1.5 font-medium text-[#510A06] hover:underline"
+                    >
+                      <Phone className="size-3.5 text-[#8A7A63]" />
+                      {emp.phone}
+                    </a>
+                  ) : (
+                    <span className="text-[#8A7A63]">—</span>
+                  )}
+                </TableCell>
+                <TableCell className="text-sm text-[#2B1A12]">
+                  {emp.address || <span className="text-[#8A7A63]">—</span>}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+    </section>
   );
 }

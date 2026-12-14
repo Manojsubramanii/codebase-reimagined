@@ -2,36 +2,19 @@ import { useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import {
   GoogleAuthProvider,
-  inMemoryPersistence,
+  browserSessionPersistence,
   setPersistence,
   signInWithPopup,
   signOut,
 } from "firebase/auth";
 import logo from "@/assets/Group-3.png";
+import { getAllowedAccess, roleRoutes } from "@/lib/authAllowlist";
 import { startSession } from "@/lib/db";
 import { auth } from "@/lib/firebase";
 
 export const Route = createFileRoute("/login")({
   component: LoginPage,
 });
-
-// Only these Google accounts can sign in. Write emails in lowercase.
-const allowedUsers = {
-  "themaayongroup@gmail.com": { role: "owner", name: "Admin", roles: ["owner"] },
-  "adminmaayon@gmail.com": {
-    role: "owner",
-    name: "Admin",
-    roles: ["owner", "hr", "manager"],
-  },
-  "krishnamillravi@gmail.com": { role: "manager", name: "Manager", roles: ["manager"] },
-  "krishnatraderstvk@gmail.com": { role: "hr", name: "HR", roles: ["hr"] },
-} as const;
-
-const roleRoutes = {
-  owner: "/dashboard",
-  hr: "/hr",
-  manager: "/manager",
-} as const;
 
 function LoginPage() {
   const navigate = useNavigate();
@@ -43,17 +26,17 @@ function LoginPage() {
     setLoading(true);
 
     try {
-      // Keep the sign-in in memory only: closing or reloading the page signs out
-      await setPersistence(auth, inMemoryPersistence);
+      // Persist sign-in for the browser session; our 30-minute inactivity timer handles expiry
+      await setPersistence(auth, browserSessionPersistence);
 
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: "select_account" });
 
       const { user } = await signInWithPopup(auth, provider);
-      const email = user.email?.trim().toLowerCase() ?? "";
-      const access = allowedUsers[email as keyof typeof allowedUsers];
+      const access = getAllowedAccess(user.email);
 
       if (!access) {
+        const email = user.email?.trim().toLowerCase() ?? "";
         await signOut(auth);
         setError(`${email} is not authorised to use this system.`);
         return;
@@ -62,7 +45,7 @@ function LoginPage() {
       // Check that these fields match what your startSession() expects
       const sessionUser = {
         uid: user.uid,
-        email,
+        email: access.email,
         name: access.name,
         role: access.role,
         roles: access.roles,

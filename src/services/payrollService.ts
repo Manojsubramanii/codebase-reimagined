@@ -11,7 +11,6 @@ import {
   where,
   writeBatch,
 } from "firebase/firestore";
-// @ts-ignore -- the JavaScript Firebase module has no declaration file.
 import { auth, db } from "../lib/firebase";
 import { nextMonth, round2, todayISO } from "@/lib/calc";
 import type { EmergencyRepayment } from "@/lib/types";
@@ -54,6 +53,9 @@ export type PayrollRecord = {
   status: "published" | "paid";
   paidOn: string | null;
   savedOn: string;
+  refNo: string | null;
+  startedWeeks: number[];
+  paidWeeks: number[];
 };
 
 export function payrollError(err: unknown) {
@@ -112,6 +114,15 @@ function fromDoc(id: string, v: Record<string, any>): PayrollRecord {
     status: v["status"] === "paid" ? "paid" : "published",
     paidOn: v["paidOn"] ? String(v["paidOn"]) : null,
     savedOn: String(v["savedOn"] ?? ""),
+    refNo: v["refNo"] ? String(v["refNo"]) : null,
+    startedWeeks: Array.isArray(v["startedWeeks"])
+      ? v["startedWeeks"].map(Number).filter((n) => n >= 1 && n <= 4)
+      : [1, 2, 3, 4],
+    paidWeeks: Array.isArray(v["paidWeeks"])
+      ? v["paidWeeks"].map(Number).filter((n) => n >= 1 && n <= 4)
+      : v["status"] === "paid"
+        ? [1, 2, 3, 4]
+        : [],
   };
 }
 
@@ -244,12 +255,25 @@ export function emergencyLinesFor(
   return lines;
 }
 
+export type SavePayrollInput = Omit<
+  PayrollRecord,
+  "status" | "paidOn" | "savedOn" | "refNo" | "startedWeeks" | "paidWeeks"
+> & {
+  refNo?: string | null;
+  startedWeeks?: number[];
+  paidWeeks?: number[];
+};
+
 /** Save payroll, mark the advances as deducted, and record the emergency installments, all together. */
-export async function savePayroll(p: Omit<PayrollRecord, "status" | "paidOn" | "savedOn">) {
+export async function savePayroll(p: SavePayrollInput) {
   const batch = writeBatch(db);
+  const { startedWeeks = [1, 2, 3, 4], paidWeeks = [], refNo = null, ...rest } = p;
 
   batch.set(doc(db, "payroll", p.id), {
-    ...p,
+    ...rest,
+    startedWeeks,
+    paidWeeks,
+    refNo,
     status: "published",
     paidOn: null,
     savedOn: new Date().toISOString(),
@@ -281,8 +305,44 @@ export async function savePayroll(p: Omit<PayrollRecord, "status" | "paidOn" | "
   await batch.commit();
 }
 
-export async function markPaid(id: string) {
-  await updateDoc(doc(db, "payroll", id), { status: "paid", paidOn: todayISO() });
+export async function markPaid(id: string, refNo?: string | null, paidOn?: string) {
+  await updateDoc(doc(db, "payroll", id), {
+    status: "paid",
+    paidOn: paidOn || todayISO(),
+    startedWeeks: [1, 2, 3, 4],
+    paidWeeks: [1, 2, 3, 4],
+    ...(refNo !== undefined ? { refNo } : {}),
+  });
+}
+
+export async function setWeekStarted(id: string, startedWeeks: number[]) {
+  await updateDoc(doc(db, "payroll", id), { startedWeeks });
+}
+
+export async function setWeekPaidState(
+  id: string,
+  opts: {
+    startedWeeks: number[];
+    paidWeeks: number[];
+    allPaid: boolean;
+    refNo?: string | null;
+    paidOn?: string;
+  },
+) {
+  await updateDoc(doc(db, "payroll", id), {
+    startedWeeks: opts.startedWeeks,
+    paidWeeks: opts.paidWeeks,
+    status: opts.allPaid ? "paid" : "published",
+    paidOn: opts.allPaid ? opts.paidOn || todayISO() : null,
+    ...(opts.refNo !== undefined ? { refNo: opts.refNo } : {}),
+  });
+}
+
+export async function updatePaymentMeta(
+  id: string,
+  opts: { refNo?: string | null; paidOn?: string | null },
+) {
+  await updateDoc(doc(db, "payroll", id), opts);
 }
 
 /** Remove a payroll record and put its advances and emergency installments back. */
