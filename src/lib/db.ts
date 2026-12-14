@@ -139,6 +139,7 @@ export function startSession(
     name: string;
     email: string | null;
     role: string;
+    roles?: readonly string[];
   },
   remember = true,
 ) {
@@ -160,8 +161,11 @@ export function startSession(
       });
     }
 
+    const roles = profile.roles?.length ? profile.roles : [profile.role];
     d.userRoles = d.userRoles.filter((r) => r.userId !== profile.uid);
-    d.userRoles.push({ id: uid(), userId: profile.uid, role: profile.role as Role });
+    for (const r of roles) {
+      d.userRoles.push({ id: uid(), userId: profile.uid, role: r as Role });
+    }
   });
 
   const keep = remember ? localStorage : sessionStorage;

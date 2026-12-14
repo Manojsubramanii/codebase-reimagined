@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
 import {
   collection,
   doc,
@@ -585,13 +585,31 @@ function ManagerPage() {
             <p className="mt-1 text-sm text-[#8A7A63]">{dateLabel}</p>
           </div>
           <div className="flex flex-col items-end gap-2">
-            <button
-              onClick={handleLogout}
-              className="flex items-center gap-2 rounded-lg border border-[#E3D5BE] bg-[#FFFBF5] px-3 py-2 text-sm font-medium text-[#645B47] hover:bg-[#F5EBDA]"
-            >
-              <LogOut className="size-4" />
-              {t.logout}
-            </button>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {currentUser()?.roles.includes("owner") && (
+                <>
+                  <Link
+                    to="/dashboard"
+                    className="rounded-lg border border-[#E3D5BE] bg-[#FFFBF5] px-3 py-2 text-xs font-semibold text-[#510A06] hover:bg-[#F5EBDA]"
+                  >
+                    Owner
+                  </Link>
+                  <Link
+                    to="/hr"
+                    className="rounded-lg border border-[#E3D5BE] bg-[#FFFBF5] px-3 py-2 text-xs font-semibold text-[#510A06] hover:bg-[#F5EBDA]"
+                  >
+                    HR
+                  </Link>
+                </>
+              )}
+              <button
+                onClick={handleLogout}
+                className="flex items-center gap-2 rounded-lg border border-[#E3D5BE] bg-[#FFFBF5] px-3 py-2 text-sm font-medium text-[#645B47] hover:bg-[#F5EBDA]"
+              >
+                <LogOut className="size-4" />
+                {t.logout}
+              </button>
+            </div>
             <div
               role="group"
               aria-label={t.language}

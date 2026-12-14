@@ -1,4 +1,4 @@
-export type Role = "owner" | "hr_staff" | "manager";
+export type Role = "owner" | "hr" | "hr_staff" | "manager";
 export type SalaryType = "A" | "B" | "C" | "D" | "E";
 export type AttendanceType = "full_day" | "half_day" | "leave";
 export type PaymentStatus = "pending" | "paid";

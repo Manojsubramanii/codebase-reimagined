@@ -9,7 +9,6 @@ import {
 } from "firebase/auth";
 import logo from "@/assets/Group-3.png";
 import { startSession } from "@/lib/db";
-// @ts-ignore -- the JavaScript Firebase module has no declaration file.
 import { auth } from "@/lib/firebase";
 
 export const Route = createFileRoute("/login")({
@@ -18,9 +17,14 @@ export const Route = createFileRoute("/login")({
 
 // Only these Google accounts can sign in. Write emails in lowercase.
 const allowedUsers = {
-  "themaayongroup@gmail.com": { role: "owner", name: "Admin" },
-  "krishnamillravi@gmail.com": { role: "manager", name: "Manager" },
-  "krishnatraderstvk@gmail.com": { role: "hr", name: "HR" },
+  "themaayongroup@gmail.com": { role: "owner", name: "Admin", roles: ["owner"] },
+  "adminmaayon@gmail.com": {
+    role: "owner",
+    name: "Admin",
+    roles: ["owner", "hr", "manager"],
+  },
+  "krishnamillravi@gmail.com": { role: "manager", name: "Manager", roles: ["manager"] },
+  "krishnatraderstvk@gmail.com": { role: "hr", name: "HR", roles: ["hr"] },
 } as const;
 
 const roleRoutes = {
@@ -61,6 +65,7 @@ function LoginPage() {
         email,
         name: access.name,
         role: access.role,
+        roles: access.roles,
       };
       startSession(sessionUser, false);
 
@@ -77,7 +82,17 @@ function LoginPage() {
       } else if (code === "auth/popup-blocked") {
         setError("Allow pop-ups for this site, then try again.");
       } else if (code === "auth/unauthorized-domain") {
-        setError("This website is not added to Firebase authorised domains.");
+        const host = typeof window !== "undefined" ? window.location.hostname : "";
+        setError(
+          host
+            ? `Domain "${host}" is not added to Firebase Authorised Domains (Authentication → Settings → Authorized domains).`
+            : "This website is not added to Firebase authorised domains.",
+        );
+      } else if (
+        code === "auth/invalid-api-key" ||
+        code === "auth/api-key-not-valid.-please-pass-a-valid-api-key."
+      ) {
+        setError("Firebase is not configured. Set the VITE_FIREBASE_* environment variables.");
       } else {
         setError("Unable to sign in. Please try again.");
       }

@@ -1,7 +1,7 @@
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
   LayoutDashboard, Users, CalendarCheck, Wallet, HandCoins, LifeBuoy, Receipt, History, BarChart3, Settings,
-  Menu, LogOut, PanelLeftClose, PanelLeftOpen, UserPlus, IndianRupee,
+  Menu, LogOut, PanelLeftClose, PanelLeftOpen, UserPlus, IndianRupee, UserCheck, Briefcase,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -23,6 +23,8 @@ const NAV: Item[] = [
   { label: "Reports", icon: BarChart3, to: "/reports" },
   { label: "Finance Reports", icon: IndianRupee, to: "/OwnerExpenses" },
   { label: "Settings", icon: Settings, to: "/settings" },
+  { label: "HR Portal", icon: UserCheck, to: "/hr" },
+  { label: "Manager Portal", icon: Briefcase, to: "/manager" },
 ];
 
 function NavList({ collapsed, onNavigate }: { collapsed?: boolean; onNavigate?: () => void }) {
