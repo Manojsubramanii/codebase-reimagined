@@ -61,9 +61,7 @@ export async function getDriveToken(): Promise<string> {
 
 async function drive(path: string, init: RequestInit = {}, upload = false) {
   const token = await getDriveToken();
-  const base = upload
-    ? "https://www.googleapis.com/upload/drive/v3"
-    : "https://www.googleapis.com/drive/v3";
+  const base = upload ? "https://www.googleapis.com/upload/drive/v3" : "https://www.googleapis.com/drive/v3";
   const res = await fetch(`${base}${path}`, {
     ...init,
     headers: { Authorization: `Bearer ${token}`, ...(init.headers ?? {}) },
@@ -75,11 +73,7 @@ async function drive(path: string, init: RequestInit = {}, upload = false) {
 
 const esc = (s: string) => s.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 
-async function findOne(
-  name: string,
-  parentId: string | null,
-  folder: boolean,
-): Promise<string | null> {
+async function findOne(name: string, parentId: string | null, folder: boolean): Promise<string | null> {
   const parts = [`name='${esc(name)}'`, "trashed=false"];
   parts.push(folder ? `mimeType='${FOLDER_MIME}'` : `mimeType!='${FOLDER_MIME}'`);
   if (parentId) parts.push(`'${parentId}' in parents`);
@@ -117,10 +111,7 @@ export async function getMonthFolder(month: string): Promise<string> {
 }
 
 /** Returns the folder id for Payslips/<month>/<employee>, creating it if needed. */
-export async function getEmployeeFolder(
-  monthFolderId: string,
-  employeeFolderName: string,
-): Promise<string> {
+export async function getEmployeeFolder(monthFolderId: string, employeeFolderName: string): Promise<string> {
   return getOrCreateFolder(employeeFolderName, monthFolderId);
 }
 
@@ -147,11 +138,7 @@ export async function uploadPdf(folderId: string, fileName: string, pdf: Blob): 
   ]);
   const created = await drive(
     "/files?uploadType=multipart&fields=id",
-    {
-      method: "POST",
-      headers: { "Content-Type": `multipart/related; boundary=${boundary}` },
-      body,
-    },
+    { method: "POST", headers: { "Content-Type": `multipart/related; boundary=${boundary}` }, body },
     true,
   );
   return created.id as string;

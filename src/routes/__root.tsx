@@ -9,13 +9,9 @@ import {
   type ErrorComponentProps,
 } from "@tanstack/react-router";
 import { useEffect, type ReactNode } from "react";
-import { signOut as firebaseSignOut } from "firebase/auth";
-import { toast } from "sonner";
 
 import { BrandLogo } from "@/components/BrandLogo";
 import { Toaster } from "@/components/ui/sonner";
-import { isSessionExpired, signOut, touchSession } from "@/lib/db";
-import { auth } from "@/lib/firebase";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 
@@ -86,10 +82,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "Maayon HR" },
-      {
-        name: "description",
-        content: "Maayon HR management for employees, attendance and payroll.",
-      },
+      { name: "description", content: "Maayon HR management for employees, attendance and payroll." },
       { name: "theme-color", content: "#510A06" },
     ],
     links: [
@@ -99,10 +92,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
-      {
-        rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Arima:wght@400;700&family=El+Messiri:wght@400;700&family=Manrope:wght@400;700&family=Noto+Serif+Tamil:wght@400;700&display=swap",
-      },
+      { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Arima:wght@400;700&family=El+Messiri:wght@400;700&family=Manrope:wght@400;700&family=Noto+Serif+Tamil:wght@400;700&display=swap" },
       { rel: "icon", href: "/favicon.png", type: "image/png" },
     ],
   }),
@@ -128,44 +118,6 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
-  const router = useRouter();
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    let lastTouch = 0;
-
-    const handleActivity = () => {
-      const now = Date.now();
-      if (isSessionExpired(now)) {
-        expireSession();
-        return;
-      }
-      if (now - lastTouch >= 30_000) {
-        lastTouch = now;
-        touchSession(now);
-      }
-    };
-
-    const expireSession = () => {
-      signOut();
-      void firebaseSignOut(auth).catch(() => {});
-      if (window.location.pathname !== "/login") {
-        toast.info("Your 30-minute session expired due to inactivity. Please sign in again.");
-        void router.navigate({ to: "/login", replace: true });
-      }
-    };
-
-    const events: (keyof WindowEventMap)[] = ["pointerdown", "keydown", "touchstart", "scroll"];
-    events.forEach((ev) => window.addEventListener(ev, handleActivity, { passive: true }));
-    const timer = window.setInterval(() => {
-      if (isSessionExpired()) expireSession();
-    }, 15_000);
-
-    return () => {
-      events.forEach((ev) => window.removeEventListener(ev, handleActivity));
-      window.clearInterval(timer);
-    };
-  }, [router]);
 
   return (
     <QueryClientProvider client={queryClient}>

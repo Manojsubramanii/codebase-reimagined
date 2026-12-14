@@ -2,19 +2,32 @@ import { useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import {
   GoogleAuthProvider,
-  browserLocalPersistence,
+  inMemoryPersistence,
   setPersistence,
   signInWithPopup,
   signOut,
 } from "firebase/auth";
 import logo from "@/assets/Group-3.png";
-import { getAllowedAccess, roleRoutes } from "@/lib/authAllowlist";
 import { startSession } from "@/lib/db";
+// @ts-ignore -- the JavaScript Firebase module has no declaration file.
 import { auth } from "@/lib/firebase";
 
 export const Route = createFileRoute("/login")({
   component: LoginPage,
 });
+
+// Only these Google accounts can sign in. Write emails in lowercase.
+const allowedUsers = {
+  "themaayongroup@gmail.com": { role: "owner", name: "Admin" },
+  "krishnamillravi@gmail.com": { role: "manager", name: "Manager" },
+  "krishnatraderstvk@gmail.com": { role: "hr", name: "HR" },
+} as const;
+
+const roleRoutes = {
+  owner: "/dashboard",
+  hr: "/hr",
+  manager: "/manager",
+} as const;
 
 function LoginPage() {
   const navigate = useNavigate();
@@ -26,17 +39,17 @@ function LoginPage() {
     setLoading(true);
 
     try {
-      // Share sign-in across tabs/pop-out windows; our 30-minute inactivity timer handles expiry
-      await setPersistence(auth, browserLocalPersistence);
+      // Keep the sign-in in memory only: closing or reloading the page signs out
+      await setPersistence(auth, inMemoryPersistence);
 
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: "select_account" });
 
       const { user } = await signInWithPopup(auth, provider);
-      const access = getAllowedAccess(user.email);
+      const email = user.email?.toLowerCase() ?? "";
+      const access = allowedUsers[email as keyof typeof allowedUsers];
 
       if (!access) {
-        const email = user.email?.trim().toLowerCase() ?? "";
         await signOut(auth);
         setError(`${email} is not authorised to use this system.`);
         return;
@@ -45,34 +58,26 @@ function LoginPage() {
       // Check that these fields match what your startSession() expects
       const sessionUser = {
         uid: user.uid,
-        email: access.email,
+        email,
         name: access.name,
         role: access.role,
-        roles: access.roles,
       };
-      startSession(sessionUser, true);
+      startSession(sessionUser, false);
 
       await navigate({ to: roleRoutes[access.role] });
     } catch (err: unknown) {
       console.error("login error:", err);
-      const code = typeof err === "object" && err !== null && "code" in err ? String(err.code) : "";
+      const code =
+        typeof err === "object" && err !== null && "code" in err
+          ? String(err.code)
+          : "";
 
       if (code === "auth/popup-closed-by-user") {
         setError("Sign-in was cancelled.");
       } else if (code === "auth/popup-blocked") {
         setError("Allow pop-ups for this site, then try again.");
       } else if (code === "auth/unauthorized-domain") {
-        const host = typeof window !== "undefined" ? window.location.hostname : "";
-        setError(
-          host
-            ? `Domain "${host}" is not added to Firebase Authorised Domains (Authentication → Settings → Authorized domains).`
-            : "This website is not added to Firebase authorised domains.",
-        );
-      } else if (
-        code === "auth/invalid-api-key" ||
-        code === "auth/api-key-not-valid.-please-pass-a-valid-api-key."
-      ) {
-        setError("Firebase is not configured. Set the VITE_FIREBASE_* environment variables.");
+        setError("This website is not added to Firebase authorised domains.");
       } else {
         setError("Unable to sign in. Please try again.");
       }
@@ -88,7 +93,9 @@ function LoginPage() {
           <img src={logo} alt="" className="mx-auto h-20 w-auto" />
           <h1 className="mt-3 text-2xl font-bold text-primary">Maayon Groups</h1>
           <p className="text-sm font-medium text-foreground">Krishna Traders</p>
-          <p className="mt-2 text-sm text-muted-foreground">People & Pay Management</p>
+          <p className="mt-2 text-sm text-muted-foreground">
+            People & Pay Management
+          </p>
         </div>
 
         <div className="mb-6">

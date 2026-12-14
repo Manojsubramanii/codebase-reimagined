@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { onAuthStateChanged } from "firebase/auth";
 import { collection, doc, getDocs, writeBatch } from "firebase/firestore";
 import {
@@ -11,7 +11,7 @@ import {
   Search,
   XCircle,
 } from "lucide-react";
-import { currentUser, signOut } from "@/lib/db";
+import { signOut } from "@/lib/db";
 import { logoutUser } from "@/services/authService";
 import {
   addDays,
@@ -24,6 +24,7 @@ import {
   type AttendanceEntry,
 } from "@/services/attendanceService";
 import { matchesName } from "@/lib/tamilSearch";
+// @ts-ignore -- the JavaScript Firebase module has no declaration file.
 import { auth, db } from "@/lib/firebase";
 
 /* ------------------------------------------------------------------ */
@@ -82,7 +83,8 @@ const en = {
   unsaved: (n: number) => `${n} unsaved`,
   submit: "Submit Attendance",
   submitting: "Submitting...",
-  submittedCount: (n: number) => `Attendance submitted for ${n} employee${n === 1 ? "" : "s"}.`,
+  submittedCount: (n: number) =>
+    `Attendance submitted for ${n} employee${n === 1 ? "" : "s"}.`,
 
   rowSaved: "Saved",
   rowUnsaved: "Not saved yet",
@@ -118,8 +120,10 @@ const ta: Dict = {
   today: "இன்று",
   yesterday: "நேற்று",
   backToToday: "இன்றைக்குத் திரும்பு",
-  earlierWarning: "நீங்கள் முந்தைய தேதிக்கு வருகை பதிவு செய்கிறீர்கள். மாற்றங்கள் அந்தத் தேதிக்கே சேமிக்கப்படும்.",
-  discardConfirm: "இந்தத் தேதிக்கான சேமிக்கப்படாத மாற்றங்கள் உள்ளன. அவற்றை நீக்கிவிட்டுத் தேதியை மாற்றவா?",
+  earlierWarning:
+    "நீங்கள் முந்தைய தேதிக்கு வருகை பதிவு செய்கிறீர்கள். மாற்றங்கள் அந்தத் தேதிக்கே சேமிக்கப்படும்.",
+  discardConfirm:
+    "இந்தத் தேதிக்கான சேமிக்கப்படாத மாற்றங்கள் உள்ளன. அவற்றை நீக்கிவிட்டுத் தேதியை மாற்றவா?",
   hiddenNote: (n: number) =>
     `இந்தத் தேதியில் பணியில் இல்லாத (விலகிய அல்லது இன்னும் சேராத) ${n} ஊழியர்கள் காட்டப்படவில்லை.`,
   lastDay: "கடைசி வேலை நாள்",
@@ -151,7 +155,8 @@ const ta: Dict = {
   ok: "சரி",
 
   signedOut: "நீங்கள் வெளியேறிவிட்டீர்கள். மீண்டும் உள்நுழையவும்.",
-  permissionDenied: "Firestore இந்தக் கோரிக்கையைத் தடுத்துள்ளது. உங்கள் Firestore விதிகளைச் சரிபார்க்கவும்.",
+  permissionDenied:
+    "Firestore இந்தக் கோரிக்கையைத் தடுத்துள்ளது. உங்கள் Firestore விதிகளைச் சரிபார்க்கவும்.",
   somethingWrong: "ஏதோ தவறு ஏற்பட்டுள்ளது.",
 };
 
@@ -391,8 +396,12 @@ function EmployeeRow({
         <div className="min-w-0">
           <p className="truncate font-semibold">{emp.name}</p>
           <p className="truncate text-xs text-[#8A7A63]">{emp.role || "—"}</p>
-          {isLastDay && <p className="mt-0.5 text-xs font-medium text-amber-700">{t.lastDay}</p>}
-          {isDraft && <p className="mt-0.5 text-xs font-medium text-amber-700">{t.rowUnsaved}</p>}
+          {isLastDay && (
+            <p className="mt-0.5 text-xs font-medium text-amber-700">{t.lastDay}</p>
+          )}
+          {isDraft && (
+            <p className="mt-0.5 text-xs font-medium text-amber-700">{t.rowUnsaved}</p>
+          )}
           {isSaved && (
             <p className="mt-0.5 flex items-center gap-1 text-xs font-medium text-green-700">
               <CheckCircle2 className="size-3" />
@@ -547,7 +556,9 @@ export function AttendanceBoard({
     const q = search.trim();
     if (!q) return roster;
     const lower = q.toLowerCase();
-    return roster.filter((e) => matchesName(e.name, q) || e.role.toLowerCase().includes(lower));
+    return roster.filter(
+      (e) => matchesName(e.name, q) || e.role.toLowerCase().includes(lower),
+    );
   }, [roster, search]);
 
   const counts = useMemo(() => {
@@ -681,7 +692,10 @@ export function AttendanceBoard({
   const header = embedded ? (
     <div className="flex items-start justify-between gap-3">
       <div>
-        <h1 className="text-2xl font-bold text-[#510A06]" style={{ fontFamily: headingFont }}>
+        <h1
+          className="text-2xl font-bold text-[#510A06]"
+          style={{ fontFamily: headingFont }}
+        >
           {t.markAttendance}
         </h1>
         <p className="mt-1 text-sm text-[#8A7A63]">{dateLabel}</p>
@@ -697,37 +711,22 @@ export function AttendanceBoard({
         >
           {isTa ? "மாயோன்" : "MAAYON"} · {badge}
         </p>
-        <h1 className="mt-1 text-3xl font-bold text-[#510A06]" style={{ fontFamily: headingFont }}>
+        <h1
+          className="mt-1 text-3xl font-bold text-[#510A06]"
+          style={{ fontFamily: headingFont }}
+        >
           {t.attendance}
         </h1>
         <p className="mt-1 text-sm text-[#8A7A63]">{dateLabel}</p>
       </div>
       <div className="flex flex-col items-end gap-2">
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          {currentUser()?.roles.includes("owner") && (
-            <>
-              <Link
-                to="/dashboard"
-                className="rounded-lg border border-[#E3D5BE] bg-[#FFFBF5] px-3 py-2 text-xs font-semibold text-[#510A06] hover:bg-[#F5EBDA]"
-              >
-                Owner
-              </Link>
-              <Link
-                to="/manager"
-                className="rounded-lg border border-[#E3D5BE] bg-[#FFFBF5] px-3 py-2 text-xs font-semibold text-[#510A06] hover:bg-[#F5EBDA]"
-              >
-                Manager
-              </Link>
-            </>
-          )}
-          <button
-            onClick={handleLogout}
-            className="flex items-center gap-2 rounded-lg border border-[#E3D5BE] bg-[#FFFBF5] px-3 py-2 text-sm font-medium text-[#645B47] hover:bg-[#F5EBDA]"
-          >
-            <LogOut className="size-4" />
-            {t.logout}
-          </button>
-        </div>
+        <button
+          onClick={handleLogout}
+          className="flex items-center gap-2 rounded-lg border border-[#E3D5BE] bg-[#FFFBF5] px-3 py-2 text-sm font-medium text-[#645B47] hover:bg-[#F5EBDA]"
+        >
+          <LogOut className="size-4" />
+          {t.logout}
+        </button>
         {langToggle}
       </div>
     </div>
@@ -807,7 +806,10 @@ export function AttendanceBoard({
         {/* Summary */}
         <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
           {summary.map((s) => (
-            <div key={s.key} className="rounded-xl border border-[#E8DCC8] bg-[#FFFBF5] px-3 py-2">
+            <div
+              key={s.key}
+              className="rounded-xl border border-[#E8DCC8] bg-[#FFFBF5] px-3 py-2"
+            >
               <p className="text-xs text-[#8A7A63]">{s.label}</p>
               <p className="text-xl font-bold text-[#510A06]">{s.value}</p>
             </div>

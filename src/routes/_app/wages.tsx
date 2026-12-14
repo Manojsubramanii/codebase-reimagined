@@ -4,7 +4,7 @@ import { Search, Wallet } from "lucide-react";
 import { PageHeader, EmptyState } from "@/components/AppShell";
 import { Panel, Pill, pageHead } from "@/components/ui-bits";
 import { Input } from "@/components/ui/input";
-import { computeWeeklyWage, countWeekLeaves, fmtDate, inr, saturdayWeekRange } from "@/lib/calc";
+import { fmtDate, inr } from "@/lib/calc";
 import { cn } from "@/lib/utils";
 import { useEmployees } from "@/services/employeeService";
 import { useAttendance, type AttStatus } from "@/services/attendanceService";
@@ -21,7 +21,22 @@ function toISO(d: Date) {
   const day = String(d.getDate()).padStart(2, "0");
   return `${d.getFullYear()}-${m}-${day}`;
 }
+function parse(iso: string) {
+  const [y = 2026, m = 1, d = 1] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d);
+}
 const todayISO = () => toISO(new Date());
+function plusDays(iso: string, n: number) {
+  const d = parse(iso);
+  d.setDate(d.getDate() + n);
+  return toISO(d);
+}
+// Weeks run Monday to Sunday, the same as the manager page
+function mondayOf(iso: string) {
+  const d = parse(iso);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return toISO(d);
+}
 
 const DAYS: Record<AttStatus, number> = { full: 1, half: 0.5, leave: 0 };
 const ATT_LABEL: Record<AttStatus, string> = { full: "Full day", half: "Half day", leave: "Leave" };
@@ -42,7 +57,8 @@ function WagesPage() {
   const [date, setDate] = useState(todayISO());
   const [search, setSearch] = useState("");
 
-  const { start: ws, end: we } = saturdayWeekRange(date);
+  const ws = mondayOf(date);
+  const we = plusDays(ws, 6);
   const from = tab === "daily" ? date : ws;
   const to = tab === "daily" ? date : we;
   const period = tab === "daily" ? date : ws;
@@ -54,9 +70,7 @@ function WagesPage() {
   const paidMap = useMemo(
     () =>
       new Map<string, boolean>(
-        wages.records
-          .filter((r) => r.type === tab)
-          .map((r) => [r.employeeId, r.paid] as [string, boolean]),
+        wages.records.filter((r) => r.type === tab).map((r) => [r.employeeId, r.paid] as [string, boolean]),
       ),
     [wages.records, tab],
   );
@@ -78,21 +92,9 @@ function WagesPage() {
         const rate = (tab === "daily" ? rec.settings?.dailyRate : rec.settings?.weeklyRate) ?? 0;
         const mine = att.records.filter((r) => r.employeeId === rec.employee.id);
         const days = mine.reduce((t, r) => t + DAYS[r.status], 0);
-        const leaves =
-          tab === "weekly" ? countWeekLeaves(att.records, rec.employee.id, ws, we) : null;
-        const weeklyCalc = leaves
-          ? computeWeeklyWage(rate, leaves.fullLeave, leaves.halfLeave)
-          : null;
-        return {
-          rec,
-          rate,
-          days,
-          weeklyCalc,
-          status: mine[0]?.status,
-          paid: paidMap.get(rec.employee.id),
-        };
+        return { rec, rate, days, status: mine[0]?.status, paid: paidMap.get(rec.employee.id) };
       });
-  }, [items, tab, from, to, search, att.records, paidMap, ws, we]);
+  }, [items, tab, from, to, search, att.records, paidMap]);
 
   const counts = useMemo(() => {
     let paid = 0;
@@ -108,20 +110,14 @@ function WagesPage() {
 
   return (
     <>
-      <PageHeader
-        title="Wage Management"
-        subtitle="Wages marked by the manager. Days come from HR attendance."
-      />
+      <PageHeader title="Wage Management" subtitle="Wages marked by the manager. Days come from HR attendance." />
 
       <div className="mb-4 grid grid-cols-2 rounded-lg border border-border bg-card p-1">
         {(["daily", "weekly"] as const).map((t) => (
           <button
             key={t}
             onClick={() => setTab(t)}
-            className={cn(
-              "h-10 rounded-md text-sm font-semibold",
-              tab === t ? "bg-primary text-primary-foreground" : "",
-            )}
+            className={cn("h-10 rounded-md text-sm font-semibold", tab === t ? "bg-primary text-primary-foreground" : "")}
           >
             {t === "daily" ? "Daily wages" : "Weekly wages"}
           </button>
@@ -152,9 +148,7 @@ function WagesPage() {
         </p>
       )}
 
-      {error && (
-        <div className="mb-4 rounded-lg bg-danger-soft p-3 text-sm text-destructive">{error}</div>
-      )}
+      {error && <div className="mb-4 rounded-lg bg-danger-soft p-3 text-sm text-destructive">{error}</div>}
 
       <div className="mb-4 grid grid-cols-3 gap-2">
         <Stat label="Paid" value={counts.paid} />
@@ -172,7 +166,7 @@ function WagesPage() {
         />
       ) : (
         <div className="space-y-2">
-          {rows.map(({ rec, rate, days, weeklyCalc, status, paid }) => (
+          {rows.map(({ rec, rate, days, status, paid }) => (
             <Panel key={rec.employee.id}>
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
@@ -191,23 +185,12 @@ function WagesPage() {
               <div className="mt-2 text-sm text-muted-foreground">
                 {tab === "daily" ? (
                   <>
-                    {inr(rate)}/day × {days} day ={" "}
-                    <b className="text-foreground">{inr(round2(rate * days))}</b>
-                    <span className="block text-xs">
-                      {status ? ATT_LABEL[status] : "No attendance marked"}
-                    </span>
-                  </>
-                ) : weeklyCalc && weeklyCalc.deduction > 0 ? (
-                  <>
-                    {inr(weeklyCalc.weeklyRate)}/week − {inr(weeklyCalc.deduction)} leave (
-                    {weeklyCalc.leaveDays} {weeklyCalc.leaveDays === 1 ? "day" : "days"}) ={" "}
-                    <b className="text-foreground">{inr(weeklyCalc.payable)}</b>
-                    <span className="block text-xs">{days} days worked this week</span>
+                    {inr(rate)}/day × {days} day = <b className="text-foreground">{inr(round2(rate * days))}</b>
+                    <span className="block text-xs">{status ? ATT_LABEL[status] : "No attendance marked"}</span>
                   </>
                 ) : (
                   <>
-                    {inr(rate)}/week · <b className="text-foreground">{inr(rate)}</b>
-                    <span className="block text-xs">{days} days worked this week</span>
+                    {inr(rate)}/week · {days} days worked this week
                   </>
                 )}
               </div>

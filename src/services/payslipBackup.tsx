@@ -47,11 +47,7 @@ async function slipToPdf(slip: SlipData, lang: Lang): Promise<Blob> {
     await document.fonts.ready;
     await Promise.all(
       Array.from(mount.querySelectorAll("img")).map((img) =>
-        img.complete
-          ? Promise.resolve()
-          : new Promise((r) => {
-              img.onload = img.onerror = () => r(null);
-            }),
+        img.complete ? Promise.resolve() : new Promise((r) => { img.onload = img.onerror = () => r(null); }),
       ),
     );
 
@@ -101,8 +97,7 @@ export async function backupAllPayslips(opts: {
 
   // Count names so the short id is only added when two employees share a name
   const nameCount = new Map<string, number>();
-  for (const { slip } of items)
-    nameCount.set(safe(slip.name), (nameCount.get(safe(slip.name)) ?? 0) + 1);
+  for (const { slip } of items) nameCount.set(safe(slip.name), (nameCount.get(safe(slip.name)) ?? 0) + 1);
 
   for (const { id, slip } of items) {
     try {
@@ -117,10 +112,7 @@ export async function backupAllPayslips(opts: {
       result.saved.push(slip.name);
     } catch (err) {
       console.error("payslip backup failed for", slip.name, err);
-      result.failed.push({
-        name: slip.name,
-        error: err instanceof Error ? err.message : String(err),
-      });
+      result.failed.push({ name: slip.name, error: err instanceof Error ? err.message : String(err) });
     }
   }
   return result;

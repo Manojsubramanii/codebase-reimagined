@@ -10,6 +10,7 @@ import {
   where,
   writeBatch,
 } from "firebase/firestore";
+// @ts-ignore -- the JavaScript Firebase module has no declaration file.
 import { auth, db } from "../lib/firebase";
 import { getDB } from "@/lib/db";
 import { fieldsFor, type Employee, type SalarySettings } from "@/lib/types";
@@ -30,22 +31,11 @@ function localToday() {
   return `${d.getFullYear()}-${m}-${day}`;
 }
 
-// Dates may be saved as "YYYY-MM-DD" text, "DD-MM-YYYY" text, or as a Firestore Timestamp / Date.
+// Dates may be saved as "YYYY-MM-DD" text or as a Firestore Timestamp / Date.
 // Always turn them into "YYYY-MM-DD" ("" when missing or not a valid date).
 function toISODate(v: unknown): string {
   if (!v) return "";
-  if (typeof v === "string") {
-    const trimmed = v.trim();
-    const iso = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/.exec(trimmed);
-    if (iso) {
-      return `${iso[1]}-${iso[2]!.padStart(2, "0")}-${iso[3]!.padStart(2, "0")}`;
-    }
-    const dmy = /^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/.exec(trimmed);
-    if (dmy) {
-      return `${dmy[3]}-${dmy[2]!.padStart(2, "0")}-${dmy[1]!.padStart(2, "0")}`;
-    }
-    return trimmed.slice(0, 10);
-  }
+  if (typeof v === "string") return v.slice(0, 10);
   let d: Date | null = null;
   if (v instanceof Date) d = v;
   else if (
@@ -59,12 +49,6 @@ function toISODate(v: unknown): string {
   const m = String(d.getMonth() + 1).padStart(2, "0");
   const day = String(d.getDate()).padStart(2, "0");
   return `${d.getFullYear()}-${m}-${day}`;
-}
-
-function toOptNum(v: unknown): number | null {
-  if (v === null || v === undefined || v === "" || typeof v === "boolean") return null;
-  const n = Number(v);
-  return Number.isFinite(n) ? n : null;
 }
 
 /**
@@ -144,30 +128,25 @@ function fromDoc(id: string, d: Record<string, any>): EmployeeRecord {
     updatedAt: String(d["updatedAt"] ?? ""),
   };
   const s = d["salary"];
-  const rawMonthly = s
-    ? (toOptNum(s.monthlyBase) ?? toOptNum(s.monthlySalary))
-    : toOptNum(d["monthlyBase"]);
-  const rawWeekly = s ? toOptNum(s.weeklyRate) : toOptNum(d["weeklyRate"]);
-  const rawDaily = s ? toOptNum(s.dailyRate) : toOptNum(d["dailyRate"]);
-  const settings: SalarySettings | undefined =
-    s || rawMonthly !== null || rawWeekly !== null || rawDaily !== null
-      ? {
-          employeeId: id,
-          salaryType: s?.salaryType ?? (rawMonthly !== null ? "A" : rawWeekly !== null ? "E" : "D"),
-          monthlyBase: rawMonthly,
-          pfApplicable: s?.pfApplicable === true,
-          pfAmount: s ? toOptNum(s.pfAmount) : null,
-          dailyRate: rawDaily,
-          weeklyRate: rawWeekly,
-          advanceLimit: Number(s?.advanceLimit ?? 0) || 0,
-          updatedAt: String(s?.updatedAt ?? ""),
-        }
-      : undefined;
+  const settings: SalarySettings | undefined = s
+    ? {
+        employeeId: id,
+        salaryType: s.salaryType,
+        monthlyBase: s.monthlyBase ?? null,
+        pfApplicable: s.pfApplicable === true,
+        pfAmount: s.pfAmount ?? null,
+        dailyRate: s.dailyRate ?? null,
+        weeklyRate: s.weeklyRate ?? null,
+        advanceLimit: Number(s.advanceLimit ?? 0),
+        updatedAt: String(s.updatedAt ?? ""),
+      }
+    : undefined;
   return { employee, settings, role: String(d["role"] ?? "") };
 }
 
 export function errorMessage(err: unknown) {
-  const code = typeof err === "object" && err !== null && "code" in err ? String(err.code) : "";
+  const code =
+    typeof err === "object" && err !== null && "code" in err ? String(err.code) : "";
   if (code.includes("permission-denied")) {
     return "You do not have permission to do this. Please contact the owner.";
   }
@@ -234,7 +213,11 @@ export function useEmployees(options: { includeLeft?: boolean } = {}) {
 }
 
 /** Add a new employee or update an existing one (same id). */
-export async function saveEmployee(employee: Employee, settings: SalarySettings, role: string) {
+export async function saveEmployee(
+  employee: Employee,
+  settings: SalarySettings,
+  role: string,
+) {
   // Only check for a duplicate when a phone number was entered
   const phone = digits(employee.phone);
   if (phone) {

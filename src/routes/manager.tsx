@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 import {
   collection,
   doc,
@@ -9,39 +9,10 @@ import {
   setDoc,
   where,
 } from "firebase/firestore";
-import {
-  CheckCircle2,
-  HandCoins,
-  IndianRupee,
-  LayoutDashboard,
-  LogOut,
-  Menu,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Phone,
-  Search,
-  UserCheck,
-  Users,
-  Wallet,
-  XCircle,
-} from "lucide-react";
-import logo from "@/assets/Group-3.png";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { computeWeeklyWage, countWeekLeaves, saturdayWeekRange } from "@/lib/calc";
+import { CheckCircle2, LogOut, Search, XCircle } from "lucide-react";
 import { currentUser, signOut } from "@/lib/db";
-import { matchesName } from "@/lib/tamilSearch";
 import { fieldsFor, type SalarySettings } from "@/lib/types";
-import { cn } from "@/lib/utils";
 import { logoutUser } from "@/services/authService";
-import { useAttendance } from "@/services/attendanceService";
 import { useEmployees } from "@/services/employeeService";
 import { addAdvance, AdvanceLimitError } from "@/services/advanceService";
 import {
@@ -50,6 +21,7 @@ import {
   type ExpenseAccount,
   type ExpenseCategory,
 } from "@/services/expenseService";
+// @ts-ignore -- the JavaScript Firebase module has no declaration file.
 import { auth, db } from "@/lib/firebase";
 
 export const Route = createFileRoute("/manager")({
@@ -65,14 +37,13 @@ export const Route = createFileRoute("/manager")({
 });
 
 type WageMode = "daily" | "weekly";
-type ManagerTab = "wages" | "advances" | "expenses" | "staff";
+type ManagerTab = "wages" | "advances" | "expenses";
 
+// Only what this page needs. Phone, address, photo etc. are not kept here.
 type Employee = {
   id: string;
   name: string;
   role: string;
-  phone: string;
-  address: string;
   wageType: WageMode | null; // from the salary type set by the owner
   dailyRate: number | null;
   weeklyRate: number | null;
@@ -111,16 +82,6 @@ const en = {
   wages: "Wages",
   advances: "Advances",
   expenses: "Expenses",
-  staffDetails: "Staff Details",
-  staffSearchPlaceholder: "Search by staff name, phone or address",
-  staffCount: (n: number) => `${n} staff member${n === 1 ? "" : "s"}`,
-  staffNameCol: "Staff Name",
-  staffPhoneCol: "Staff Phone Number",
-  staffAddressCol: "Address",
-  noStaffMatch: (q: string) => `No staff matches "${q}".`,
-  ownerPortal: "Owner Portal",
-  hrPortal: "HR Portal",
-  menu: "Menu",
   logout: "Logout",
   language: "Language",
 
@@ -145,7 +106,7 @@ const en = {
   dailyWages: "Daily wages",
   weeklyWages: "Weekly wages",
   today: "Today",
-  thisWeek: (label: string, payday: string) => `Week: ${label} · Payday: ${payday}`,
+  thisWeek: (label: string) => `This week: ${label}`,
   paid: "Paid",
   pending: "Pending",
   pay: "Pay",
@@ -163,13 +124,6 @@ const en = {
   undoToast: (name: string) => `${name}: payment mark removed.`,
   payFailed: "The payment was not saved. Please try again.",
   saving: "Saving...",
-  noLeavesWeek: "No leaves this week",
-  leaveBreakdown: (base: string, ded: string, net: string, full: number, half: number) => {
-    const parts: string[] = [];
-    if (full > 0) parts.push(`${full} full leave${full === 1 ? "" : "s"}`);
-    if (half > 0) parts.push(`${half} half day${half === 1 ? "" : "s"}`);
-    return `Weekly ${base} − ${ded} (${parts.join(", ")}) = ${net}`;
-  },
 
   // advances tab
   newAdvance: "New advance",
@@ -215,16 +169,6 @@ const ta: Dict = {
   wages: "ஊதியம்",
   advances: "முன்பணம்",
   expenses: "செலவுகள்",
-  staffDetails: "ஊழியர் விவரங்கள்",
-  staffSearchPlaceholder: "பெயர், தொலைபேசி அல்லது முகவரி மூலம் தேடுக",
-  staffCount: (n: number) => `${n} பணியாளர்கள்`,
-  staffNameCol: "பணியாளர் பெயர்",
-  staffPhoneCol: "தொலைபேசி எண்",
-  staffAddressCol: "முகவரி",
-  noStaffMatch: (q: string) => `"${q}" என்பதற்குப் பொருந்தும் பணியாளர் இல்லை.`,
-  ownerPortal: "உரிமையாளர் பக்கம்",
-  hrPortal: "HR பக்கம்",
-  menu: "பட்டியல்",
   logout: "வெளியேறு",
   language: "மொழி",
 
@@ -248,7 +192,7 @@ const ta: Dict = {
   dailyWages: "தினசரி ஊதியம்",
   weeklyWages: "வாராந்திர ஊதியம்",
   today: "இன்று",
-  thisWeek: (label: string, payday: string) => `வாரம்: ${label} · சம்பள நாள்: ${payday}`,
+  thisWeek: (label: string) => `இந்த வாரம்: ${label}`,
   paid: "வழங்கப்பட்டது",
   pending: "நிலுவை",
   pay: "வழங்கு",
@@ -267,13 +211,6 @@ const ta: Dict = {
   undoToast: (name: string) => `${name} - வழங்கப்பட்டது என்ற குறிப்பு நீக்கப்பட்டது.`,
   payFailed: "வழங்கிய நிலை சேமிக்கப்படவில்லை. மீண்டும் முயற்சிக்கவும்.",
   saving: "சேமிக்கப்படுகிறது...",
-  noLeavesWeek: "இந்த வாரம் விடுப்பு இல்லை",
-  leaveBreakdown: (base: string, ded: string, net: string, full: number, half: number) => {
-    const parts: string[] = [];
-    if (full > 0) parts.push(`${full} முழு நாள்`);
-    if (half > 0) parts.push(`${half} அரை நாள்`);
-    return `வார ஊதியம் ${base} − ${ded} (${parts.join(", ")}) = ${net}`;
-  },
 
   newAdvance: "புதிய முன்பணம்",
   employee: "ஊழியர்",
@@ -381,26 +318,25 @@ function toISO(d: Date) {
 }
 const todayISO = () => toISO(new Date());
 
-function formatWeekRange(startIso: string, endIso: string, lang: Lang) {
-  const locale = lang === "ta" ? "ta-IN" : "en-IN";
-  const f = (iso: string) =>
-    new Date(`${iso}T00:00:00`).toLocaleDateString(locale, { day: "numeric", month: "short" });
-  return `${f(startIso)} – ${f(endIso)}`;
+function mondayOfThisWeek() {
+  const d = new Date();
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); // Monday = start of week
+  return d;
 }
-function formatPayday(iso: string, lang: Lang) {
+function weekLabel(lang: Lang) {
+  const start = mondayOfThisWeek();
+  const end = new Date(start);
+  end.setDate(start.getDate() + 6);
   const locale = lang === "ta" ? "ta-IN" : "en-IN";
-  return new Date(`${iso}T00:00:00`).toLocaleDateString(locale, {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-  });
+  const f = (d: Date) => d.toLocaleDateString(locale, { day: "numeric", month: "short" });
+  return `${f(start)} – ${f(end)}`;
 }
 
 const inr = (n: number) =>
   new Intl.NumberFormat("en-IN", {
     style: "currency",
     currency: "INR",
-    maximumFractionDigits: 2,
+    maximumFractionDigits: 0,
   }).format(n);
 
 function toNum(v: unknown): number | null {
@@ -565,31 +501,12 @@ function ResultModal({
 /* Page                                                                 */
 /* ------------------------------------------------------------------ */
 
-function ManagerBrand({ small }: { small?: boolean }) {
-  return (
-    <div className="flex min-w-0 items-center gap-2.5">
-      <img
-        src={logo}
-        alt=""
-        className={cn("w-auto shrink-0 object-contain", small ? "h-8" : "h-10")}
-      />
-      <div className="min-w-0 leading-tight">
-        <div className={cn("truncate font-bold", small ? "text-sm" : "text-base")}>
-          Maayon Groups
-        </div>
-        <div className="truncate text-[11px] opacity-70">Krishna Traders</div>
-      </div>
-    </div>
-  );
-}
-
 function ManagerPage() {
   const navigate = useNavigate();
   const [tab, setTab] = useState<ManagerTab>("wages");
-  const [collapsed, setCollapsed] = useState(false);
-  const [mobileOpen, setMobileOpen] = useState(false);
 
   // One shared, live employee list (current staff only; people who left are not included).
+  // The same list feeds the Wages and Advances tabs, so employees are read from the database only once.
   const { items, loading, error: loadError } = useEmployees();
 
   const employees = useMemo<Employee[]>(
@@ -599,8 +516,6 @@ function ManagerPage() {
           id: e.id,
           name: e.name || "Unnamed",
           role,
-          phone: e.phone || "",
-          address: e.address || "",
           wageType: wageTypeOf(s),
           dailyRate: toNum(s?.dailyRate),
           weeklyRate: toNum(s?.weeklyRate),
@@ -645,168 +560,38 @@ function ManagerPage() {
     lineHeight: isTa ? 1.65 : undefined,
   } as const;
 
-  const navItems: { id: ManagerTab; label: string; icon: typeof Wallet }[] = [
-    { id: "wages", label: t.wages, icon: Wallet },
-    { id: "advances", label: t.advances, icon: HandCoins },
-    { id: "expenses", label: t.expenses, icon: IndianRupee },
-    { id: "staff", label: t.staffDetails, icon: Users },
-  ];
-
   // The Expenses tab does not need the employee list, so employee loading/errors only matter on the other tabs.
   const needsEmployees = tab !== "expenses";
   const errMsg = needsEmployees && loadError ? errText(loadErr(loadError), t) : "";
-  const heading = navItems.find((n) => n.id === tab)?.label ?? t.wages;
-  const isOwner = !!currentUser()?.roles.includes("owner");
-
-  const renderNavList = (isCollapsed = false, onSelect?: () => void) => (
-    <nav className="flex flex-col gap-1" aria-label={t.manager}>
-      {navItems.map((item) => {
-        const Icon = item.icon;
-        const active = tab === item.id;
-        return (
-          <button
-            key={item.id}
-            type="button"
-            title={item.label}
-            aria-current={active ? "page" : undefined}
-            onClick={() => {
-              setTab(item.id);
-              onSelect?.();
-            }}
-            className={cn(
-              "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-medium transition-colors cursor-pointer",
-              active
-                ? "bg-sidebar-primary text-sidebar-primary-foreground"
-                : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
-            )}
-          >
-            <Icon className="size-5 shrink-0" />
-            {!isCollapsed && <span className="truncate">{item.label}</span>}
-          </button>
-        );
-      })}
-
-      {isOwner && (
-        <div className="mt-3 border-t border-sidebar-border pt-3 space-y-1">
-          <Link
-            to="/dashboard"
-            title={t.ownerPortal}
-            onClick={onSelect}
-            className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-          >
-            <LayoutDashboard className="size-5 shrink-0" />
-            {!isCollapsed && <span className="truncate">{t.ownerPortal}</span>}
-          </Link>
-          <Link
-            to="/hr"
-            title={t.hrPortal}
-            onClick={onSelect}
-            className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-          >
-            <UserCheck className="size-5 shrink-0" />
-            {!isCollapsed && <span className="truncate">{t.hrPortal}</span>}
-          </Link>
-        </div>
-      )}
-    </nav>
-  );
+  const heading = tab === "wages" ? t.wages : tab === "advances" ? t.advances : t.expenses;
 
   return (
-    <div lang={lang} style={bodyStyle} className="min-h-screen bg-[#FBF3E6] text-[#2B1A12] md:flex">
-      {/* Desktop collapsible sidebar (matching Owner AppShell) */}
-      <aside
-        className={cn(
-          "hidden md:flex sticky top-0 h-screen flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground p-3 transition-all shrink-0",
-          collapsed ? "w-[72px]" : "w-64",
-        )}
-      >
-        <div className="flex items-center justify-between px-2 py-3">
-          {collapsed ? (
-            <img src={logo} alt="MAAYON" className="h-8 w-8 object-contain object-left" />
-          ) : (
-            <ManagerBrand />
-          )}
-          <button
-            type="button"
-            onClick={() => setCollapsed((c) => !c)}
-            aria-label="Toggle sidebar"
-            className="rounded-md p-1.5 hover:bg-sidebar-accent cursor-pointer"
-          >
-            {collapsed ? (
-              <PanelLeftOpen className="size-5" />
-            ) : (
-              <PanelLeftClose className="size-5" />
-            )}
-          </button>
-        </div>
-
-        <div className="mt-2 flex-1 overflow-y-auto">{renderNavList(collapsed)}</div>
-
-        <button
-          type="button"
-          onClick={handleLogout}
-          title={t.logout}
-          className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium hover:bg-sidebar-accent cursor-pointer"
-        >
-          <LogOut className="size-5 shrink-0" />
-          {!collapsed && <span>{t.logout}</span>}
-        </button>
-      </aside>
-
-      {/* Mobile top bar */}
-      <header className="md:hidden sticky top-0 z-30 flex h-16 items-center justify-between border-b border-border bg-card px-4 text-primary">
-        <ManagerBrand small />
-        <div className="flex items-center gap-2">
-          <div
-            role="group"
-            aria-label={t.language}
-            className="inline-flex shrink-0 overflow-hidden rounded-lg border border-[#E3D5BE] bg-white text-xs font-semibold"
-          >
-            {(["ta", "en"] as Lang[]).map((l) => (
-              <button
-                key={l}
-                type="button"
-                aria-pressed={lang === l}
-                onClick={() => changeLang(l)}
-                className={`px-2.5 py-1.5 ${
-                  lang === l ? "bg-[#510A06] text-white" : "text-[#645B47] hover:bg-[#F5EBDA]"
-                }`}
-              >
-                {l === "ta" ? "தமிழ்" : "EN"}
-              </button>
-            ))}
-          </div>
-          <button
-            type="button"
-            onClick={() => setMobileOpen(true)}
-            aria-label={t.menu}
-            className="rounded-md p-2 text-primary hover:bg-muted"
-          >
-            <Menu className="size-5" />
-          </button>
-        </div>
-      </header>
-
-      {/* Main content area */}
-      <main className="flex-1 min-w-0 px-4 pt-5 pb-28 md:p-8 md:pb-12 max-w-5xl md:mx-auto w-full">
-        <div className="mb-5 flex flex-wrap items-start justify-between gap-3 border-b border-[#E3D5BE] pb-4">
+    <div lang={lang} style={bodyStyle} className="min-h-screen bg-[#FBF3E6] pb-28 text-[#2B1A12]">
+      <div className="mx-auto max-w-3xl px-4 pt-6">
+        <div className="flex items-start justify-between gap-3">
           <div>
             <p
-              className={`text-xs font-bold text-[#510A06] ${isTa ? "" : "tracking-[0.25em]"}`}
+              className={`text-xs font-bold text-[#510A06] ${isTa ? "" : "tracking-[0.3em]"}`}
               style={{ fontFamily: headingFont }}
             >
               {isTa ? "மாயோன்" : "MAAYON"} · {t.manager}
             </p>
             <h1
-              className="mt-1 text-2xl md:text-3xl font-bold text-[#510A06]"
+              className="mt-1 text-3xl font-bold text-[#510A06]"
               style={{ fontFamily: headingFont }}
             >
               {heading}
             </h1>
             <p className="mt-1 text-sm text-[#8A7A63]">{dateLabel}</p>
           </div>
-
-          <div className="hidden md:flex items-center gap-2">
+          <div className="flex flex-col items-end gap-2">
+            <button
+              onClick={handleLogout}
+              className="flex items-center gap-2 rounded-lg border border-[#E3D5BE] bg-[#FFFBF5] px-3 py-2 text-sm font-medium text-[#645B47] hover:bg-[#F5EBDA]"
+            >
+              <LogOut className="size-4" />
+              {t.logout}
+            </button>
             <div
               role="group"
               aria-label={t.language}
@@ -818,7 +603,7 @@ function ManagerPage() {
                   type="button"
                   aria-pressed={lang === l}
                   onClick={() => changeLang(l)}
-                  className={`px-3 py-2 cursor-pointer ${
+                  className={`px-3 py-2 ${
                     lang === l ? "bg-[#510A06] text-white" : "text-[#645B47] hover:bg-[#F5EBDA]"
                   }`}
                 >
@@ -827,6 +612,18 @@ function ManagerPage() {
               ))}
             </div>
           </div>
+        </div>
+
+        <div className="mt-5">
+          <Segmented
+            value={tab}
+            onChange={setTab}
+            options={[
+              { value: "wages", label: t.wages },
+              { value: "advances", label: t.advances },
+              { value: "expenses", label: t.expenses },
+            ]}
+          />
         </div>
 
         {errMsg && (
@@ -855,60 +652,7 @@ function ManagerPage() {
         )}
 
         {tab === "expenses" && <ExpensesTab t={t} lang={lang} />}
-
-        {tab === "staff" && !loading && !loadError && employees.length > 0 && (
-          <StaffDetailsTab employees={employees} t={t} />
-        )}
-      </main>
-
-      {/* Mobile bottom navigation bar for quick section switching */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 grid grid-cols-4 border-t border-border bg-card pb-[env(safe-area-inset-bottom)]">
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const active = tab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setTab(item.id)}
-              className={cn(
-                "flex flex-col items-center gap-1 py-2.5 text-[11px] font-medium",
-                active ? "text-primary" : "text-muted-foreground",
-              )}
-            >
-              <Icon className="size-5" />
-              <span className="truncate max-w-full px-1">{item.label}</span>
-            </button>
-          );
-        })}
-      </nav>
-
-      {/* Mobile slide-out drawer */}
-      <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-        <SheetContent
-          side="left"
-          className="w-[85%] max-w-xs bg-sidebar text-sidebar-foreground overflow-y-auto"
-        >
-          <SheetHeader>
-            <SheetTitle asChild>
-              <div>
-                <ManagerBrand />
-              </div>
-            </SheetTitle>
-          </SheetHeader>
-          <div className="px-3">{renderNavList(false, () => setMobileOpen(false))}</div>
-          <div className="px-3 pb-6 pt-2">
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium hover:bg-sidebar-accent"
-            >
-              <LogOut className="size-5" />
-              {t.logout}
-            </button>
-          </div>
-        </SheetContent>
-      </Sheet>
+      </div>
     </div>
   );
 }
@@ -920,20 +664,11 @@ function ManagerPage() {
 function WagesTab({ employees, t, lang }: { employees: Employee[]; t: Dict; lang: Lang }) {
   const [mode, setMode] = useState<WageMode>("daily");
   const today = useMemo(() => todayISO(), []);
-  // Weekly payouts run Sunday -> Saturday (paid every Saturday).
-  const week = useMemo(() => saturdayWeekRange(today), [today]);
-  const period = mode === "daily" ? today : week.start;
-
-  const {
-    records: weekAttendance,
-    loading: attLoading,
-    error: attError,
-  } = useAttendance(week.start, week.end);
+  const weekStart = useMemo(() => toISO(mondayOfThisWeek()), []);
+  const period = mode === "daily" ? today : weekStart;
 
   // Who has been paid for this day / week (true = paid)
   const [paid, setPaid] = useState<Record<string, boolean>>({});
-  // Amount actually saved when marked paid
-  const [paidAmounts, setPaidAmounts] = useState<Record<string, number | null>>({});
   // When each payment was marked (milliseconds), for the "Paid at 6:05 PM" line
   const [paidAt, setPaidAt] = useState<Record<string, number>>({});
   // Employees whose Pay / Undo is being saved right now
@@ -951,57 +686,46 @@ function WagesTab({ employees, t, lang }: { employees: Employee[]; t: Dict; lang
 
   // Daily tab: only daily-wage employees. Weekly tab: only weekly-wage employees.
   // Monthly-salary employees and anyone without a salary type are not listed.
-  const list = useMemo(() => employees.filter((e) => e.wageType === mode), [employees, mode]);
-
-  const weeklyCalcMap = useMemo(() => {
-    const map = new Map<string, ReturnType<typeof computeWeeklyWage>>();
-    if (mode !== "weekly") return map;
-    for (const emp of list) {
-      if (emp.weeklyRate === null) continue;
-      const { fullLeave, halfLeave } = countWeekLeaves(
-        weekAttendance,
-        emp.id,
-        week.start,
-        week.end,
-      );
-      map.set(emp.id, computeWeeklyWage(emp.weeklyRate, fullLeave, halfLeave));
-    }
-    return map;
-  }, [list, mode, week.end, week.start, weekAttendance]);
+  const list = useMemo(
+    () => employees.filter((e) => e.wageType === mode),
+    [employees, mode],
+  );
 
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return list;
-    return list.filter((e) => e.name.toLowerCase().includes(q) || e.role.toLowerCase().includes(q));
+    return list.filter(
+      (e) => e.name.toLowerCase().includes(q) || e.role.toLowerCase().includes(q),
+    );
   }, [list, search]);
 
   // Load what was already saved for this day / week (only this wage type)
   useEffect(() => {
     let cancelled = false;
     setPaid({});
-    setPaidAmounts({});
     setPaidAt({});
     setToast(null);
     setError(null);
     (async () => {
       try {
         const snap = await getDocs(
-          query(collection(db, "wages"), where("period", "==", period), where("type", "==", mode)),
+          query(
+            collection(db, "wages"),
+            where("period", "==", period),
+            where("type", "==", mode),
+          ),
         );
         const existing: Record<string, boolean> = {};
-        const amounts: Record<string, number | null> = {};
         const times: Record<string, number> = {};
         snap.docs.forEach((d) => {
           const v = d.data();
           const id = String(v["employeeId"]);
           existing[id] = v["paid"] === true;
-          amounts[id] = typeof v["amount"] === "number" ? v["amount"] : null;
           const ms: number = v["updatedAt"]?.toMillis?.() ?? 0;
           if (ms) times[id] = ms;
         });
         if (!cancelled) {
           setPaid(existing);
-          setPaidAmounts(amounts);
           setPaidAt(times);
         }
       } catch (err) {
@@ -1029,9 +753,7 @@ function WagesTab({ employees, t, lang }: { employees: Employee[]; t: Dict; lang
   async function setPayment(emp: Employee, value: boolean) {
     if (busy[emp.id]) return;
     const key = `${mode}_${period}`;
-    const weeklyCalc = mode === "weekly" ? weeklyCalcMap.get(emp.id) : undefined;
-    const amt =
-      mode === "weekly" ? (weeklyCalc ? weeklyCalc.payable : null) : wageAmount(emp, mode);
+    const amt = wageAmount(emp, mode);
     setBusy((b) => ({ ...b, [emp.id]: true }));
     setError(null);
     try {
@@ -1041,25 +763,15 @@ function WagesTab({ employees, t, lang }: { employees: Employee[]; t: Dict; lang
         type: mode,
         period,
         paid: value,
-        amount: amt, // daily rate, or weekly payable after leave deduction
-        ...(weeklyCalc
-          ? {
-              baseAmount: weeklyCalc.weeklyRate,
-              leaveDeduction: weeklyCalc.deduction,
-              leaveDays: weeklyCalc.leaveDays,
-            }
-          : {}),
+        amount: amt, // the owner's saved rate at the time it was marked
         markedBy: auth.currentUser?.uid ?? null,
         updatedAt: serverTimestamp(),
       });
       // Only reached when the save really succeeded
       if (viewKeyRef.current === key) {
         setPaid((p) => ({ ...p, [emp.id]: value }));
-        setPaidAmounts((p) => ({ ...p, [emp.id]: amt }));
         setPaidAt((p) => ({ ...p, [emp.id]: Date.now() }));
-        setToast(
-          value ? t.paidToast(emp.name, amt !== null ? inr(amt) : null) : t.undoToast(emp.name),
-        );
+        setToast(value ? t.paidToast(emp.name, amt !== null ? inr(amt) : null) : t.undoToast(emp.name));
       }
     } catch (err) {
       console.error("wages save error:", err);
@@ -1080,8 +792,7 @@ function WagesTab({ employees, t, lang }: { employees: Employee[]; t: Dict; lang
       minute: "2-digit",
     });
 
-  const errMsg =
-    errText(error, t) || (mode === "weekly" && attError ? errText(loadErr(attError), t) : "");
+  const errMsg = errText(error, t);
 
   return (
     <>
@@ -1095,13 +806,7 @@ function WagesTab({ employees, t, lang }: { employees: Employee[]; t: Dict; lang
           ]}
         />
         <p className="mt-2 text-sm text-[#8A7A63]">
-          {mode === "daily"
-            ? t.today
-            : t.thisWeek(
-                formatWeekRange(week.start, week.end, lang),
-                formatPayday(week.end, lang),
-              )}{" "}
-          · {t.paidOf(paidCount, list.length)}
+          {mode === "daily" ? t.today : t.thisWeek(weekLabel(lang))} · {t.paidOf(paidCount, list.length)}
         </p>
       </div>
 
@@ -1143,12 +848,8 @@ function WagesTab({ employees, t, lang }: { employees: Employee[]; t: Dict; lang
         )}
 
         {visible.map((emp) => {
-          const weeklyCalc = mode === "weekly" ? weeklyCalcMap.get(emp.id) : undefined;
-          const computedAmt =
-            mode === "weekly" ? (weeklyCalc ? weeklyCalc.payable : null) : wageAmount(emp, mode);
+          const amt = wageAmount(emp, mode);
           const isPaid = paid[emp.id] === true;
-          const displayAmt =
-            isPaid && paidAmounts[emp.id] != null ? paidAmounts[emp.id]! : computedAmt;
           const isBusy = busy[emp.id] === true;
           return (
             <li
@@ -1164,34 +865,17 @@ function WagesTab({ employees, t, lang }: { employees: Employee[]; t: Dict; lang
                     <p className="truncate font-semibold">{emp.name}</p>
                     <span
                       className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-bold ${
-                        displayAmt !== null
+                        amt !== null
                           ? "bg-[#510A06]/10 text-[#510A06]"
                           : "bg-[#EADFC9] text-[#8A7A63]"
                       }`}
                     >
-                      {displayAmt !== null
-                        ? `${inr(displayAmt)} / ${mode === "daily" ? t.perDay : t.perWeek}`
+                      {amt !== null
+                        ? `${inr(amt)} / ${mode === "daily" ? t.perDay : t.perWeek}`
                         : t.noAmount}
                     </span>
                   </div>
                   <p className="truncate text-xs text-[#8A7A63]">{emp.role || "—"}</p>
-                  {mode === "weekly" && weeklyCalc && !attLoading && (
-                    <p
-                      className={`mt-0.5 text-xs font-medium ${
-                        weeklyCalc.deduction > 0 ? "text-[#9A3412]" : "text-[#8A7A63]"
-                      }`}
-                    >
-                      {weeklyCalc.deduction > 0
-                        ? t.leaveBreakdown(
-                            inr(weeklyCalc.weeklyRate),
-                            inr(weeklyCalc.deduction),
-                            inr(weeklyCalc.payable),
-                            weeklyCalc.fullLeave,
-                            weeklyCalc.halfLeave,
-                          )
-                        : t.noLeavesWeek}
-                    </p>
-                  )}
                   {isPaid && paidAt[emp.id] ? (
                     <p className="mt-0.5 flex items-center gap-1 text-xs font-medium text-green-700">
                       <CheckCircle2 className="size-3" />
@@ -1220,7 +904,7 @@ function WagesTab({ employees, t, lang }: { employees: Employee[]; t: Dict; lang
                 ) : (
                   <button
                     type="button"
-                    disabled={isBusy || (mode === "weekly" && attLoading)}
+                    disabled={isBusy}
                     onClick={() => setPayment(emp, true)}
                     className="h-10 w-full rounded-lg bg-[#510A06] px-6 text-sm font-semibold text-white transition hover:bg-[#6B1109] disabled:opacity-60 sm:w-44"
                   >
@@ -1285,7 +969,9 @@ function AdvancesTab({ employees, t }: { employees: Employee[]; t: Dict }) {
   async function loadAdvances() {
     try {
       // Only advances not yet deducted from a salary
-      const snap = await getDocs(query(collection(db, "advances"), where("deducted", "==", false)));
+      const snap = await getDocs(
+        query(collection(db, "advances"), where("deducted", "==", false)),
+      );
       const list: Advance[] = snap.docs
         .map((d) => {
           const v = d.data();
@@ -1328,7 +1014,7 @@ function AdvancesTab({ employees, t }: { employees: Employee[]; t: Dict }) {
     [advances],
   );
 
-  const selectedOutstanding = employeeId ? (outstanding.get(employeeId)?.total ?? 0) : 0;
+  const selectedOutstanding = employeeId ? outstanding.get(employeeId)?.total ?? 0 : 0;
   const selectedLimit = employeeId ? limitFor(employeeId) : 0;
   const overLimitNow =
     selectedLimit > 0 && selectedOutstanding + (Number(amount) || 0) > selectedLimit;
@@ -1438,7 +1124,9 @@ function AdvancesTab({ employees, t }: { employees: Employee[]; t: Dict }) {
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#8A7A63]">{t.dateLabel}</label>
+              <label className="mb-1 block text-xs font-medium text-[#8A7A63]">
+                {t.dateLabel}
+              </label>
               <input
                 type="date"
                 value={date}
@@ -1605,11 +1293,7 @@ function ExpensesTab({ t, lang }: { t: Dict; lang: Lang }) {
   const inputClass =
     "h-11 w-full rounded-lg border border-[#E3D5BE] bg-white px-3 text-sm outline-none focus:border-[#C2A181]";
   const errMsg = errText(error, t);
-  const dateText = now.toLocaleDateString(locale, {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
+  const dateText = now.toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" });
   const timeText = now.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
 
   return (
@@ -1634,9 +1318,7 @@ function ExpensesTab({ t, lang }: { t: Dict; lang: Lang }) {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-[#8A7A63]">
-              {t.categoryLabel}
-            </label>
+            <label className="mb-1 block text-xs font-medium text-[#8A7A63]">{t.categoryLabel}</label>
             <select
               value={category}
               onChange={(e) => setCategory(e.target.value as ExpenseCategory | "")}
@@ -1665,9 +1347,7 @@ function ExpensesTab({ t, lang }: { t: Dict; lang: Lang }) {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-[#8A7A63]">
-              {t.accountLabel}
-            </label>
+            <label className="mb-1 block text-xs font-medium text-[#8A7A63]">{t.accountLabel}</label>
             <Segmented
               value={account}
               onChange={setAccount}
@@ -1689,9 +1369,7 @@ function ExpensesTab({ t, lang }: { t: Dict; lang: Lang }) {
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#8A7A63]">
-                {t.paidToLabel}
-              </label>
+              <label className="mb-1 block text-xs font-medium text-[#8A7A63]">{t.paidToLabel}</label>
               <input
                 value={paidTo}
                 onChange={(e) => setPaidTo(e.target.value)}
@@ -1729,103 +1407,5 @@ function ExpensesTab({ t, lang }: { t: Dict; lang: Lang }) {
         onClose={closeResult}
       />
     </>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Tab 4: staff details (name, phone number, and address table)         */
-/* ------------------------------------------------------------------ */
-
-function StaffDetailsTab({ employees, t }: { employees: Employee[]; t: Dict }) {
-  const [search, setSearch] = useState("");
-
-  const visible = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return employees;
-    return employees.filter(
-      (e) =>
-        matchesName(e.name, search) ||
-        e.phone.toLowerCase().includes(q) ||
-        e.address.toLowerCase().includes(q) ||
-        e.role.toLowerCase().includes(q),
-    );
-  }, [employees, search]);
-
-  return (
-    <section className="rounded-xl border border-[#E8DCC8] bg-[#FFFBF5] shadow-sm overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E8DCC8] p-4">
-        <div className="flex items-center gap-2">
-          <Users className="size-5 text-[#510A06]" />
-          <h2 className="text-base font-bold text-[#510A06]">{t.staffDetails}</h2>
-          <span className="text-xs font-medium text-[#8A7A63]">
-            · {t.staffCount(visible.length)}
-          </span>
-        </div>
-
-        <div className="relative w-full sm:w-72">
-          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[#8A7A63]" />
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={t.staffSearchPlaceholder}
-            aria-label={t.staffSearchPlaceholder}
-            className="h-10 w-full rounded-lg border border-[#E3D5BE] bg-white pl-9 pr-3 text-sm outline-none focus:border-[#C2A181]"
-          />
-        </div>
-      </div>
-
-      {visible.length === 0 ? (
-        <div className="p-8 text-center text-sm text-[#8A7A63]">{t.noStaffMatch(search)}</div>
-      ) : (
-        <Table>
-          <TableHeader>
-            <TableRow className="border-b-0 bg-primary hover:bg-primary">
-              <TableHead className="w-12 text-center text-xs font-semibold text-primary-foreground">
-                #
-              </TableHead>
-              <TableHead className="min-w-[180px] text-xs font-semibold text-primary-foreground">
-                {t.staffNameCol}
-              </TableHead>
-              <TableHead className="min-w-[150px] text-xs font-semibold text-primary-foreground">
-                {t.staffPhoneCol}
-              </TableHead>
-              <TableHead className="min-w-[240px] text-xs font-semibold text-primary-foreground">
-                {t.staffAddressCol}
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {visible.map((emp, idx) => (
-              <TableRow key={emp.id}>
-                <TableCell className="text-center text-xs font-medium text-[#8A7A63] tabular-nums">
-                  {idx + 1}
-                </TableCell>
-                <TableCell>
-                  <div className="font-semibold text-[#2B1A12]">{emp.name}</div>
-                  {emp.role && <div className="text-xs text-[#8A7A63]">{emp.role}</div>}
-                </TableCell>
-                <TableCell className="text-sm tabular-nums whitespace-nowrap">
-                  {emp.phone ? (
-                    <a
-                      href={`tel:${emp.phone}`}
-                      className="inline-flex items-center gap-1.5 font-medium text-[#510A06] hover:underline"
-                    >
-                      <Phone className="size-3.5 text-[#8A7A63]" />
-                      {emp.phone}
-                    </a>
-                  ) : (
-                    <span className="text-[#8A7A63]">—</span>
-                  )}
-                </TableCell>
-                <TableCell className="text-sm text-[#2B1A12]">
-                  {emp.address || <span className="text-[#8A7A63]">—</span>}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      )}
-    </section>
   );
 }

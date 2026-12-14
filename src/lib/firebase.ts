@@ -1,41 +1,34 @@
-import { getApp, getApps, initializeApp } from "firebase/app";
-import { getAnalytics, isSupported } from "firebase/analytics";
+
+import { initializeApp } from "firebase/app";
+import { getAnalytics } from "firebase/analytics";
 import { getFirestore } from "firebase/firestore";
 import { getAuth } from "firebase/auth";
 
 const firebaseConfig = {
-  apiKey:
-    (import.meta.env["VITE_FIREBASE_API_KEY"] as string | undefined) ||
-    "AIzaSyANnpGv1-DaBJUMEIhhHkCqmF0ZCSsJUYk",
-  authDomain:
-    (import.meta.env["VITE_FIREBASE_AUTH_DOMAIN"] as string | undefined) ||
-    "hr-managment-5ed6c.firebaseapp.com",
-  projectId:
-    (import.meta.env["VITE_FIREBASE_PROJECT_ID"] as string | undefined) || "hr-managment-5ed6c",
-  storageBucket:
-    (import.meta.env["VITE_FIREBASE_STORAGE_BUCKET"] as string | undefined) ||
-    "hr-managment-5ed6c.firebasestorage.app",
-  messagingSenderId:
-    (import.meta.env["VITE_FIREBASE_MESSAGING_SENDER_ID"] as string | undefined) || "592062430802",
-  appId:
-    (import.meta.env["VITE_FIREBASE_APP_ID"] as string | undefined) ||
-    "1:592062430802:web:59ecb476d36771f4dfe98b",
-  measurementId:
-    (import.meta.env["VITE_FIREBASE_MEASUREMENT_ID"] as string | undefined) || "G-SZ384YXQWW",
+  apiKey: import.meta.env["VITE_FIREBASE_API_KEY"] || "demo-api-key",
+  authDomain: import.meta.env["VITE_FIREBASE_AUTH_DOMAIN"] || "demo.firebaseapp.com",
+  projectId: import.meta.env["VITE_FIREBASE_PROJECT_ID"] || "demo-project",
+  storageBucket: import.meta.env["VITE_FIREBASE_STORAGE_BUCKET"] || "",
+  messagingSenderId: import.meta.env["VITE_FIREBASE_MESSAGING_SENDER_ID"] || "",
+  appId: import.meta.env["VITE_FIREBASE_APP_ID"] || "",
+  measurementId: import.meta.env["VITE_FIREBASE_MEASUREMENT_ID"] || "",
 };
 
-const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
+// Initialize Firebase
+const app = initializeApp(firebaseConfig);
 
+// Initialize services
 export const db = getFirestore(app);
 export const auth = getAuth(app);
 
-export const analyticsPromise =
-  typeof window !== "undefined" && firebaseConfig.appId && firebaseConfig.measurementId
-    ? isSupported()
-        .then((supported) => (supported ? getAnalytics(app) : null))
-        .catch(() => null)
-    : Promise.resolve(null);
-
-export const analytics = null;
+// Initialize Analytics in browser only when configured
+export const analytics = (() => {
+  if (typeof window === "undefined" || !firebaseConfig.measurementId) return null;
+  try {
+    return getAnalytics(app);
+  } catch {
+    return null;
+  }
+})();
 
 export default app;

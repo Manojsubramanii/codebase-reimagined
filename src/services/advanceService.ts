@@ -11,6 +11,7 @@ import {
   serverTimestamp,
   where,
 } from "firebase/firestore";
+// @ts-ignore -- the JavaScript Firebase module has no declaration file.
 import { auth, db } from "../lib/firebase";
 
 export type AdvanceRecord = {
@@ -25,7 +26,8 @@ export type AdvanceRecord = {
 };
 
 export function advanceError(err: unknown) {
-  const code = typeof err === "object" && err !== null && "code" in err ? String(err.code) : "";
+  const code =
+    typeof err === "object" && err !== null && "code" in err ? String(err.code) : "";
   if (code.includes("permission-denied")) {
     return "Firestore blocked this. Check your Firestore rules.";
   }

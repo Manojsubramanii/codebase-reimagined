@@ -3,13 +3,7 @@ import { CalendarCheck, Users } from "lucide-react";
 import { PageHeader, EmptyState } from "@/components/AppShell";
 import { EmployeeAvatar } from "@/components/EmployeeAvatar";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { fmtDate, thisMonth, todayISO } from "@/lib/calc";
@@ -118,9 +112,7 @@ export function AttendanceHistory() {
       dayData.records.map((r) => [r.employeeId, r.status] as [string, AttStatus]),
     );
     return people
-      .filter(
-        ({ employee: e }) => e.joiningDate <= date && (!e.leavingDate || e.leavingDate >= date),
-      )
+      .filter(({ employee: e }) => e.joiningDate <= date && (!e.leavingDate || e.leavingDate >= date))
       .map((rec) => ({ rec, status: by.get(rec.employee.id) }));
   }, [people, dayData.records, date]);
 
@@ -144,8 +136,7 @@ export function AttendanceHistory() {
     return people
       .filter(
         ({ employee: e }) =>
-          counts.has(e.id) ||
-          (e.joiningDate <= mEnd && (!e.leavingDate || e.leavingDate >= mStart)),
+          counts.has(e.id) || (e.joiningDate <= mEnd && (!e.leavingDate || e.leavingDate >= mStart)),
       )
       .map((rec) => {
         const c = counts.get(rec.employee.id) ?? { full: 0, half: 0, leave: 0 };
@@ -172,10 +163,7 @@ export function AttendanceHistory() {
     [monthData.records, personId],
   );
   const personByDate = useMemo(
-    () =>
-      new Map<string, AttStatus>(
-        personRecords.map((r) => [r.date, r.status] as [string, AttStatus]),
-      ),
+    () => new Map<string, AttStatus>(personRecords.map((r) => [r.date, r.status] as [string, AttStatus])),
     [personRecords],
   );
   const personCounts = useMemo(() => {
@@ -195,30 +183,18 @@ export function AttendanceHistory() {
     <>
       <PageHeader title="Attendance" subtitle="History of attendance marked by HR" />
 
-      {error && (
-        <div className="mb-4 rounded-lg bg-danger-soft p-3 text-sm text-destructive">{error}</div>
-      )}
+      {error && <div className="mb-4 rounded-lg bg-danger-soft p-3 text-sm text-destructive">{error}</div>}
 
       {empLoading ? (
         <p className="text-muted-foreground">Loading...</p>
       ) : people.length === 0 && !error ? (
-        <EmptyState
-          icon={Users}
-          title="No employees yet"
-          text="Add employees first. HR attendance will show here."
-        />
+        <EmptyState icon={Users} title="No employees yet" text="Add employees first. HR attendance will show here." />
       ) : (
         <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
           <TabsList className="h-11 w-max bg-beige/60">
-            <TabsTrigger value="day" className="px-4">
-              Day
-            </TabsTrigger>
-            <TabsTrigger value="month" className="px-4">
-              Month overview
-            </TabsTrigger>
-            <TabsTrigger value="person" className="px-4">
-              Single person
-            </TabsTrigger>
+            <TabsTrigger value="day" className="px-4">Day</TabsTrigger>
+            <TabsTrigger value="month" className="px-4">Month overview</TabsTrigger>
+            <TabsTrigger value="person" className="px-4">Single person</TabsTrigger>
           </TabsList>
 
           {/* ---------- DAY ---------- */}
@@ -252,16 +228,10 @@ export function AttendanceHistory() {
                       onClick={() => openPerson(rec.employee.id)}
                       className="flex min-w-0 items-center gap-3 text-left"
                     >
-                      <EmployeeAvatar
-                        name={rec.employee.name}
-                        photo={rec.employee.photo}
-                        className="size-10"
-                      />
+                      <EmployeeAvatar name={rec.employee.name} photo={rec.employee.photo} className="size-10" />
                       <div className="min-w-0">
                         <div className="truncate font-medium">{rec.employee.name}</div>
-                        <div className="truncate text-xs text-muted-foreground">
-                          {rec.role || "—"}
-                        </div>
+                        <div className="truncate text-xs text-muted-foreground">{rec.role || "—"}</div>
                       </div>
                     </button>
                     {status ? (
@@ -317,16 +287,10 @@ export function AttendanceHistory() {
                       >
                         <td className="p-3">
                           <div className="flex items-center gap-3">
-                            <EmployeeAvatar
-                              name={r.rec.employee.name}
-                              photo={r.rec.employee.photo}
-                              className="size-9"
-                            />
+                            <EmployeeAvatar name={r.rec.employee.name} photo={r.rec.employee.photo} className="size-9" />
                             <div className="min-w-0">
                               <div className="truncate font-medium">{r.rec.employee.name}</div>
-                              <div className="truncate text-xs text-muted-foreground">
-                                {r.rec.role || "—"}
-                              </div>
+                              <div className="truncate text-xs text-muted-foreground">{r.rec.role || "—"}</div>
                             </div>
                           </div>
                         </td>
@@ -370,26 +334,14 @@ export function AttendanceHistory() {
             </div>
 
             {!person ? (
-              <EmptyState
-                icon={Users}
-                title="Choose an employee"
-                text="Pick someone to see their attendance for the month."
-              />
+              <EmptyState icon={Users} title="Choose an employee" text="Pick someone to see their attendance for the month." />
             ) : (
               <>
                 <div className="flex items-center gap-3 rounded-xl border border-border bg-card p-4 shadow-card">
-                  <EmployeeAvatar
-                    name={person.employee.name}
-                    photo={person.employee.photo}
-                    className="size-14"
-                  />
+                  <EmployeeAvatar name={person.employee.name} photo={person.employee.photo} className="size-14" />
                   <div className="min-w-0">
-                    <div className="truncate text-lg font-semibold text-primary">
-                      {person.employee.name}
-                    </div>
-                    <div className="truncate text-sm text-muted-foreground">
-                      {person.role || "—"}
-                    </div>
+                    <div className="truncate text-lg font-semibold text-primary">{person.employee.name}</div>
+                    <div className="truncate text-sm text-muted-foreground">{person.role || "—"}</div>
                   </div>
                 </div>
 

@@ -11,6 +11,7 @@ import {
   where,
   writeBatch,
 } from "firebase/firestore";
+// @ts-ignore -- the JavaScript Firebase module has no declaration file.
 import { auth, db } from "../lib/firebase";
 import { nextMonth, round2, todayISO } from "@/lib/calc";
 import type { EmergencyRepayment } from "@/lib/types";
@@ -38,7 +39,6 @@ export type PayrollRecord = {
   baseSalary: number;
   eligibleDays: number;
   eligibleBase: number;
-  incentive: number;
   pf: number;
   fullLeave: number;
   halfLeave: number;
@@ -54,13 +54,11 @@ export type PayrollRecord = {
   status: "published" | "paid";
   paidOn: string | null;
   savedOn: string;
-  refNo: string | null;
-  startedWeeks: number[];
-  paidWeeks: number[];
 };
 
 export function payrollError(err: unknown) {
-  const code = typeof err === "object" && err !== null && "code" in err ? String(err.code) : "";
+  const code =
+    typeof err === "object" && err !== null && "code" in err ? String(err.code) : "";
   if (code.includes("permission-denied")) {
     return "Firestore blocked this. Only the owner can run payroll. Check your Firestore rules.";
   }
@@ -79,7 +77,6 @@ function fromDoc(id: string, v: Record<string, any>): PayrollRecord {
     baseSalary: Number(v["baseSalary"] ?? 0),
     eligibleDays: Number(v["eligibleDays"] ?? 0),
     eligibleBase: Number(v["eligibleBase"] ?? 0),
-    incentive: Math.max(0, round2(Number(v["incentive"] ?? 0))),
     pf: Number(v["pf"] ?? 0),
     fullLeave: Number(v["fullLeave"] ?? 0),
     halfLeave: Number(v["halfLeave"] ?? 0),
@@ -115,15 +112,6 @@ function fromDoc(id: string, v: Record<string, any>): PayrollRecord {
     status: v["status"] === "paid" ? "paid" : "published",
     paidOn: v["paidOn"] ? String(v["paidOn"]) : null,
     savedOn: String(v["savedOn"] ?? ""),
-    refNo: v["refNo"] ? String(v["refNo"]) : null,
-    startedWeeks: Array.isArray(v["startedWeeks"])
-      ? v["startedWeeks"].map(Number).filter((n) => n >= 1 && n <= 4)
-      : [1, 2, 3, 4],
-    paidWeeks: Array.isArray(v["paidWeeks"])
-      ? v["paidWeeks"].map(Number).filter((n) => n >= 1 && n <= 4)
-      : v["status"] === "paid"
-        ? [1, 2, 3, 4]
-        : [],
   };
 }
 
@@ -214,12 +202,9 @@ export function emergencyLinesFor(
     if (!isRecorded && month < a.startMonth) continue;
 
     const given = round2(
-      a.baseAmount +
-        a.topUps.filter((t) => t.date.slice(0, 7) <= month).reduce((s, t) => s + t.amount, 0),
+      a.baseAmount + a.topUps.filter((t) => t.date.slice(0, 7) <= month).reduce((s, t) => s + t.amount, 0),
     );
-    const paidBefore = round2(
-      mine.filter((r) => r.month < month).reduce((s, r) => s + r.amount, 0),
-    );
+    const paidBefore = round2(mine.filter((r) => r.month < month).reduce((s, r) => s + r.amount, 0));
     const owedBefore = round2(Math.max(0, given - paidBefore));
 
     const base = {
@@ -259,27 +244,12 @@ export function emergencyLinesFor(
   return lines;
 }
 
-export type SavePayrollInput = Omit<
-  PayrollRecord,
-  "status" | "paidOn" | "savedOn" | "refNo" | "startedWeeks" | "paidWeeks" | "incentive"
-> & {
-  incentive?: number;
-  refNo?: string | null;
-  startedWeeks?: number[];
-  paidWeeks?: number[];
-};
-
 /** Save payroll, mark the advances as deducted, and record the emergency installments, all together. */
-export async function savePayroll(p: SavePayrollInput) {
+export async function savePayroll(p: Omit<PayrollRecord, "status" | "paidOn" | "savedOn">) {
   const batch = writeBatch(db);
-  const { startedWeeks = [1, 2, 3, 4], paidWeeks = [], refNo = null, incentive = 0, ...rest } = p;
 
   batch.set(doc(db, "payroll", p.id), {
-    ...rest,
-    incentive: Math.max(0, round2(incentive)),
-    startedWeeks,
-    paidWeeks,
-    refNo,
+    ...p,
     status: "published",
     paidOn: null,
     savedOn: new Date().toISOString(),
@@ -311,119 +281,8 @@ export async function savePayroll(p: SavePayrollInput) {
   await batch.commit();
 }
 
-export async function markPaid(id: string, refNo?: string | null, paidOn?: string) {
-  await updateDoc(doc(db, "payroll", id), {
-    status: "paid",
-    paidOn: paidOn || todayISO(),
-    startedWeeks: [1, 2, 3, 4],
-    paidWeeks: [1, 2, 3, 4],
-    ...(refNo !== undefined ? { refNo } : {}),
-  });
-}
-
-/** Sync an existing unpaid payroll document with freshly fetched employee salary and deductions. */
-export async function syncUnpaidPayroll(p: SavePayrollInput, alreadyDeductedAdvanceIds: string[]) {
-  const batch = writeBatch(db);
-  const { startedWeeks: _sw, paidWeeks: _pw, refNo: _rn, ...rest } = p;
-  batch.update(doc(db, "payroll", p.id), {
-    ...rest,
-    savedOn: new Date().toISOString(),
-  });
-
-  const existingSet = new Set(alreadyDeductedAdvanceIds);
-  p.advanceLines
-    .filter((l) => !existingSet.has(l.id))
-    .forEach((l) =>
-      batch.update(doc(db, "advances", l.id), { deducted: true, deductedInPayrollId: p.id }),
-    );
-
-  p.emergencyLines
-    .filter((l) => l.amount > 0 && !l.recorded)
-    .forEach((l) =>
-      batch.set(
-        doc(db, "emergencyRepayments", `${l.advanceId}_${p.month}`),
-        {
-          advanceId: l.advanceId,
-          employeeId: p.employeeId,
-          month: p.month,
-          amount: l.amount,
-          payrollId: p.id,
-          createdAt: serverTimestamp(),
-        },
-        { merge: true },
-      ),
-    );
-
-  await batch.commit();
-}
-
-export async function setWeekStarted(id: string, startedWeeks: number[]) {
-  await updateDoc(doc(db, "payroll", id), { startedWeeks });
-}
-
-export async function setWeekPaidState(
-  id: string,
-  opts: {
-    startedWeeks: number[];
-    paidWeeks: number[];
-    allPaid: boolean;
-    refNo?: string | null;
-    paidOn?: string;
-  },
-) {
-  await updateDoc(doc(db, "payroll", id), {
-    startedWeeks: opts.startedWeeks,
-    paidWeeks: opts.paidWeeks,
-    status: opts.allPaid ? "paid" : "published",
-    paidOn: opts.allPaid ? opts.paidOn || todayISO() : null,
-    ...(opts.refNo !== undefined ? { refNo: opts.refNo } : {}),
-  });
-}
-
-export async function updatePaymentMeta(
-  id: string,
-  opts: { refNo?: string | null; paidOn?: string | null },
-) {
-  await updateDoc(doc(db, "payroll", id), opts);
-}
-
-export async function rollbackPayrollBatch(
-  items: { id: string; startedWeeks: number[]; paidWeeks: number[] }[],
-) {
-  if (items.length === 0) return;
-  for (let i = 0; i < items.length; i += 450) {
-    const batch = writeBatch(db);
-    for (const item of items.slice(i, i + 450)) {
-      batch.update(doc(db, "payroll", item.id), {
-        startedWeeks: item.startedWeeks,
-        paidWeeks: item.paidWeeks,
-        status: "published",
-        paidOn: null,
-      });
-    }
-    await batch.commit();
-  }
-}
-
-export async function updateIncentive(record: PayrollRecord, nextIncentive: number) {
-  const incentive = Math.max(0, round2(nextIncentive || 0));
-  const raw = round2(
-    record.eligibleBase +
-      incentive -
-      record.pf -
-      record.leaveDeduction -
-      record.previousDeduction -
-      record.emergencyDeduction -
-      record.carryIn,
-  );
-  const netSalary = Math.max(0, raw);
-  const shortfall = round2(Math.max(0, -raw));
-  await updateDoc(doc(db, "payroll", record.id), {
-    incentive,
-    netSalary,
-    shortfall,
-    savedOn: new Date().toISOString(),
-  });
+export async function markPaid(id: string) {
+  await updateDoc(doc(db, "payroll", id), { status: "paid", paidOn: todayISO() });
 }
 
 /** Remove a payroll record and put its advances and emergency installments back. */

@@ -11,9 +11,7 @@ async function currentName(u: User) {
     const snap = await getDoc(doc(db, "users", u.uid)); // reading your own user doc is allowed
     const n = snap.data()?.["name"];
     if (n) name = n;
-  } catch {
-    /* fall back to email */
-  }
+  } catch { /* fall back to email */ }
   cached = { uid: u.uid, name };
   return name;
 }
@@ -27,7 +25,7 @@ export async function logAudit(action: string, detail = "") {
       action,
       detail,
       userId: u.uid,
-      userName: await currentName(u),
+      userName: await currentName(u),   
       createdAt: serverTimestamp(),
     });
   } catch (e) {
