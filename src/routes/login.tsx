@@ -50,7 +50,7 @@ function LoginPage() {
       provider.setCustomParameters({ prompt: "select_account" });
 
       const { user } = await signInWithPopup(auth, provider);
-      const email = user.email?.toLowerCase() ?? "";
+      const email = user.email?.trim().toLowerCase() ?? "";
       const access = allowedUsers[email as keyof typeof allowedUsers];
 
       if (!access) {

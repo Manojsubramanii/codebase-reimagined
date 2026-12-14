@@ -3,6 +3,7 @@ import { createRouter, rootRouteId } from "@tanstack/react-router";
 import { describe, expect, it } from "vitest";
 
 import { routeTree } from "@/routeTree.gen";
+import { currentUser, signOut, startSession } from "@/lib/db";
 
 // Match routes without running loaders or rendering: loaders may need a server or
 // network the test run lacks, and jsdom never loads the stylesheets React waits on.
@@ -13,5 +14,23 @@ describe("App routing", () => {
     const matches = router.matchRoutes("/");
 
     expect(matches.at(-1)?.routeId).not.toBe(rootRouteId);
+  });
+
+  it("stores all three roles for adminmaayon@gmail.com", () => {
+    signOut();
+    startSession(
+      {
+        uid: "admin-uid",
+        name: "Admin",
+        email: "adminmaayon@gmail.com",
+        role: "owner",
+        roles: ["owner", "hr", "manager"],
+      },
+      false,
+    );
+
+    const user = currentUser();
+    expect(user?.roles).toEqual(["owner", "hr", "manager"]);
+    signOut();
   });
 });
