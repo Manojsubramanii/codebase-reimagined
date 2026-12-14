@@ -38,6 +38,7 @@ export type PayrollRecord = {
   baseSalary: number;
   eligibleDays: number;
   eligibleBase: number;
+  incentive: number;
   pf: number;
   fullLeave: number;
   halfLeave: number;
@@ -59,8 +60,7 @@ export type PayrollRecord = {
 };
 
 export function payrollError(err: unknown) {
-  const code =
-    typeof err === "object" && err !== null && "code" in err ? String(err.code) : "";
+  const code = typeof err === "object" && err !== null && "code" in err ? String(err.code) : "";
   if (code.includes("permission-denied")) {
     return "Firestore blocked this. Only the owner can run payroll. Check your Firestore rules.";
   }
@@ -79,6 +79,7 @@ function fromDoc(id: string, v: Record<string, any>): PayrollRecord {
     baseSalary: Number(v["baseSalary"] ?? 0),
     eligibleDays: Number(v["eligibleDays"] ?? 0),
     eligibleBase: Number(v["eligibleBase"] ?? 0),
+    incentive: Math.max(0, round2(Number(v["incentive"] ?? 0))),
     pf: Number(v["pf"] ?? 0),
     fullLeave: Number(v["fullLeave"] ?? 0),
     halfLeave: Number(v["halfLeave"] ?? 0),
@@ -213,9 +214,12 @@ export function emergencyLinesFor(
     if (!isRecorded && month < a.startMonth) continue;
 
     const given = round2(
-      a.baseAmount + a.topUps.filter((t) => t.date.slice(0, 7) <= month).reduce((s, t) => s + t.amount, 0),
+      a.baseAmount +
+        a.topUps.filter((t) => t.date.slice(0, 7) <= month).reduce((s, t) => s + t.amount, 0),
     );
-    const paidBefore = round2(mine.filter((r) => r.month < month).reduce((s, r) => s + r.amount, 0));
+    const paidBefore = round2(
+      mine.filter((r) => r.month < month).reduce((s, r) => s + r.amount, 0),
+    );
     const owedBefore = round2(Math.max(0, given - paidBefore));
 
     const base = {
@@ -257,8 +261,9 @@ export function emergencyLinesFor(
 
 export type SavePayrollInput = Omit<
   PayrollRecord,
-  "status" | "paidOn" | "savedOn" | "refNo" | "startedWeeks" | "paidWeeks"
+  "status" | "paidOn" | "savedOn" | "refNo" | "startedWeeks" | "paidWeeks" | "incentive"
 > & {
+  incentive?: number;
   refNo?: string | null;
   startedWeeks?: number[];
   paidWeeks?: number[];
@@ -267,10 +272,11 @@ export type SavePayrollInput = Omit<
 /** Save payroll, mark the advances as deducted, and record the emergency installments, all together. */
 export async function savePayroll(p: SavePayrollInput) {
   const batch = writeBatch(db);
-  const { startedWeeks = [1, 2, 3, 4], paidWeeks = [], refNo = null, ...rest } = p;
+  const { startedWeeks = [1, 2, 3, 4], paidWeeks = [], refNo = null, incentive = 0, ...rest } = p;
 
   batch.set(doc(db, "payroll", p.id), {
     ...rest,
+    incentive: Math.max(0, round2(incentive)),
     startedWeeks,
     paidWeeks,
     refNo,
@@ -316,10 +322,7 @@ export async function markPaid(id: string, refNo?: string | null, paidOn?: strin
 }
 
 /** Sync an existing unpaid payroll document with freshly fetched employee salary and deductions. */
-export async function syncUnpaidPayroll(
-  p: SavePayrollInput,
-  alreadyDeductedAdvanceIds: string[],
-) {
+export async function syncUnpaidPayroll(p: SavePayrollInput, alreadyDeductedAdvanceIds: string[]) {
   const batch = writeBatch(db);
   const { startedWeeks: _sw, paidWeeks: _pw, refNo: _rn, ...rest } = p;
   batch.update(doc(db, "payroll", p.id), {
@@ -382,6 +385,45 @@ export async function updatePaymentMeta(
   opts: { refNo?: string | null; paidOn?: string | null },
 ) {
   await updateDoc(doc(db, "payroll", id), opts);
+}
+
+export async function rollbackPayrollBatch(
+  items: { id: string; startedWeeks: number[]; paidWeeks: number[] }[],
+) {
+  if (items.length === 0) return;
+  for (let i = 0; i < items.length; i += 450) {
+    const batch = writeBatch(db);
+    for (const item of items.slice(i, i + 450)) {
+      batch.update(doc(db, "payroll", item.id), {
+        startedWeeks: item.startedWeeks,
+        paidWeeks: item.paidWeeks,
+        status: "published",
+        paidOn: null,
+      });
+    }
+    await batch.commit();
+  }
+}
+
+export async function updateIncentive(record: PayrollRecord, nextIncentive: number) {
+  const incentive = Math.max(0, round2(nextIncentive || 0));
+  const raw = round2(
+    record.eligibleBase +
+      incentive -
+      record.pf -
+      record.leaveDeduction -
+      record.previousDeduction -
+      record.emergencyDeduction -
+      record.carryIn,
+  );
+  const netSalary = Math.max(0, raw);
+  const shortfall = round2(Math.max(0, -raw));
+  await updateDoc(doc(db, "payroll", record.id), {
+    incentive,
+    netSalary,
+    shortfall,
+    savedOn: new Date().toISOString(),
+  });
 }
 
 /** Remove a payroll record and put its advances and emergency installments back. */

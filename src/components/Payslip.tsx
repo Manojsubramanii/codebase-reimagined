@@ -23,6 +23,7 @@ export type SlipData = {
   baseSalary: number;
   eligibleDays: number;
   eligibleBase: number;
+  incentive?: number;
   pf: number;
   fullLeave: number;
   halfLeave: number;
@@ -64,14 +65,14 @@ export type WeeklySlipData = {
   total: number;
 };
 
-// Explicit text-black so headings never inherit a light colour from dark mode / global styles
+// Explicit black text, white fill, and crisp box borders on every cell
 const th =
-  "border border-neutral-300 bg-neutral-100 px-3 py-1.5 text-left text-[11px] font-semibold uppercase tracking-wide text-black";
-const td = "border border-neutral-300 px-3 py-1.5 text-black";
-const detail = "border border-neutral-300 px-3 py-1 pl-7 text-xs text-neutral-600";
+  "border border-black border-b-2 bg-white px-3 py-1.5 text-left text-[11px] font-bold uppercase tracking-wide text-black";
+const td = "border border-black bg-white px-3 py-1.5 text-black";
+const detail = "border border-black bg-white px-3 py-1 pl-7 text-xs text-black";
 
 // Inline styles beat the global `thead th { color: primary-foreground }` rule and html2canvas quirks.
-const thStyle = { color: "#000", backgroundColor: "#f5f5f5" } as const;
+const thStyle = { color: "#000", backgroundColor: "#fff" } as const;
 
 // The logo is turned into a plain black silhouette (same as the print filter) so it is
 // visible on screen, in print and in the Drive PDF. Done with a canvas because
@@ -132,6 +133,7 @@ type Dict = {
   amount: string;
   baseMonthly: string;
   partMonth: (d: number, n: number) => string;
+  incentives: string;
   splitTitle: string;
   pf: string;
   leave: (f: number, h: number) => string;
@@ -181,6 +183,7 @@ const T: Record<Lang, Dict> = {
     amount: "Amount",
     baseMonthly: "Base monthly salary",
     partMonth: (d, n) => `Salary for ${d} of ${n} days`,
+    incentives: "Incentives",
     splitTitle: "4-Week Payment Split",
     pf: "PF Deduction",
     leave: (f, h) => `Leave (${f} full day, ${h} half day)`,
@@ -229,6 +232,7 @@ const T: Record<Lang, Dict> = {
     amount: "தொகை",
     baseMonthly: "அடிப்படை மாத சம்பளம்",
     partMonth: (d, n) => `${n} நாட்களில் ${d} நாட்களுக்கான சம்பளம்`,
+    incentives: "ஊக்கத்தொகை",
     splitTitle: "4 வார சம்பளப் பிரிவு",
     pf: "PF பிடித்தம்",
     leave: (f, h) => `விடுப்பு (${f} முழு நாள், ${h} அரை நாள்)`,
@@ -282,6 +286,7 @@ function makeBilingualDict(): Dict {
     amount: `${en.amount} / ${ta.amount}`,
     baseMonthly: `${en.baseMonthly} / ${ta.baseMonthly}`,
     partMonth: (d, n) => `${en.partMonth(d, n)} (${ta.partMonth(d, n)})`,
+    incentives: `${en.incentives} / ${ta.incentives}`,
     splitTitle: `${en.splitTitle} / ${ta.splitTitle}`,
     pf: `${en.pf} / ${ta.pf}`,
     leave: (f, h) => `${en.leave(f, h)} · ${ta.leave(f, h)}`,
@@ -379,7 +384,7 @@ function SheetFrame({ lang, children }: { lang: PayslipLang; children: ReactNode
     <article
       lang={lang === "ta" ? "ta" : lang === "bilingual" ? "ta-Latn" : "en"}
       data-payslip-lang={lang}
-      className="payslip-sheet mx-auto mb-4 max-w-[800px] border border-neutral-300 bg-white p-7 text-[12.5px] leading-snug text-black shadow-lg"
+      className="payslip-sheet mx-auto mb-4 max-w-[800px] border border-black bg-white p-7 text-[12.5px] leading-snug text-black shadow-lg"
     >
       {children}
     </article>
@@ -421,12 +426,12 @@ function SheetHeader({
             </div>
           </div>
         </div>
-        <div className="mt-1 text-[11px] text-neutral-600">{t.tagline}</div>
+        <div className="mt-1 text-[11px] text-black">{t.tagline}</div>
       </div>
       <div className="text-right text-black">
         <div className="text-base font-bold uppercase">{title}</div>
         <div className="mt-0.5 font-semibold">{subtitle}</div>
-        <div className="mt-0.5 text-[11px] text-neutral-600">
+        <div className="mt-0.5 text-[11px] text-black">
           {t.generated}: {generated}
         </div>
       </div>
@@ -452,35 +457,36 @@ function EmployeeInfo({
   isPaid?: boolean;
 }) {
   return (
-    <div className="mt-3.5 grid grid-cols-1 gap-x-6 gap-y-1.5 rounded border border-neutral-300 bg-neutral-50 px-3.5 py-2.5 text-xs text-black sm:grid-cols-2">
-      <div>
-        <span className="text-neutral-600">{t.employee}: </span>
-        <b className="text-[13px]">{name}</b>
-        {role ? <span className="text-neutral-600"> ({role})</span> : null}
-      </div>
-      <div>
-        <span className="text-neutral-600">{t.phone}: </span>
-        <span>{phone || "—"}</span>
-      </div>
-      <div>
-        <span className="text-neutral-600">{t.payPeriod}: </span>
-        <span>{period}</span>
-      </div>
-      {statusText && (
-        <div>
-          <span className="text-neutral-600">{t.status}: </span>
-          <span
-            className={
-              isPaid
-                ? "inline-block rounded border border-black px-1.5 py-0.2 font-semibold text-black"
-                : "font-medium text-neutral-700"
-            }
+    <table className="mt-3.5 w-full border-collapse bg-white text-xs text-black">
+      <tbody>
+        <tr>
+          <td className="w-1/2 border border-black bg-white px-3 py-1.5 align-top text-black">
+            <span className="font-semibold">{t.employee}: </span>
+            <b className="text-[13px]">{name}</b>
+            {role ? <span> ({role})</span> : null}
+          </td>
+          <td className="w-1/2 border border-black bg-white px-3 py-1.5 align-top text-black">
+            <span className="font-semibold">{t.phone}: </span>
+            <span>{phone || "—"}</span>
+          </td>
+        </tr>
+        <tr>
+          <td
+            className="border border-black bg-white px-3 py-1.5 align-top text-black"
+            colSpan={statusText ? 1 : 2}
           >
-            {statusText}
-          </span>
-        </div>
-      )}
-    </div>
+            <span className="font-semibold">{t.payPeriod}: </span>
+            <span>{period}</span>
+          </td>
+          {statusText && (
+            <td className="border border-black bg-white px-3 py-1.5 align-top text-black">
+              <span className="font-semibold">{t.status}: </span>
+              <span className={isPaid ? "font-bold uppercase" : "font-medium"}>{statusText}</span>
+            </td>
+          )}
+        </tr>
+      </tbody>
+    </table>
   );
 }
 
@@ -496,8 +502,8 @@ function AmountTable({
   children: ReactNode;
 }) {
   return (
-    <table className={`${className} w-full border-collapse`}>
-      <thead style={{ backgroundColor: "#f5f5f5", color: "#000" }}>
+    <table className={`${className} w-full border-collapse bg-white`}>
+      <thead style={{ backgroundColor: "#fff", color: "#000" }}>
         <tr>
           <th className={th} style={thStyle}>
             {heading}
@@ -527,7 +533,9 @@ function MainRow({
   return (
     <tr>
       <td className={td}>{label}</td>
-      <td className={`${td} text-right tabular-nums whitespace-nowrap${bold ? " font-semibold" : ""}`}>
+      <td
+        className={`${td} text-right tabular-nums whitespace-nowrap${bold ? " font-semibold" : ""}`}
+      >
         {minus ? `− ${amount}` : amount}
       </td>
     </tr>
@@ -575,7 +583,9 @@ function LeaveRows({
       <MainRow label={t.leave(full, half)} amount={inr(amount)} minus />
       {lines.length > 0 && (
         <NoteRow>
-          {lines.map((l) => `${f.date(l.date)} (${l.kind === "full" ? t.full : t.half})`).join(" · ")}
+          {lines
+            .map((l) => `${f.date(l.date)} (${l.kind === "full" ? t.full : t.half})`)
+            .join(" · ")}
         </NoteRow>
       )}
     </>
@@ -646,7 +656,7 @@ function EmergencyRows({
 // The big boxed line at the bottom (net salary / total reduction)
 function TotalBox({ label, value }: { label: string; value: string }) {
   return (
-    <div className="mt-3.5 flex items-center justify-between border-2 border-black bg-neutral-50 px-4 py-2.5 text-black">
+    <div className="mt-3.5 flex items-center justify-between border-2 border-black bg-white px-4 py-2.5 text-black">
       <span className="text-sm font-bold uppercase">{label}</span>
       <span className="text-lg font-bold tabular-nums">{value}</span>
     </div>
@@ -660,7 +670,7 @@ function SheetFooter({ t }: { t: Dict }) {
         <div className="border-t border-black pt-1.5">{t.empSign}</div>
         <div className="border-t border-black pt-1.5">{t.authSign}</div>
       </div>
-      <div className="mt-4 text-center text-[10px] text-neutral-500">{t.system}</div>
+      <div className="mt-4 text-center text-[10px] text-black">{t.system}</div>
     </>
   );
 }
@@ -695,7 +705,7 @@ export function Sheet({ s, lang }: { s: SlipData; lang: PayslipLang }) {
         name={s.name}
         role={s.role}
         phone={s.phone}
-        period={`${f.date(first)} – ${f.date(last)}`}
+        period={`${f.date(first)} – ${f.date(last)} (${s.monthDays} ${s.monthDays === 1 ? "day" : "days"})`}
         statusText={statusText}
         isPaid={s.status === "paid"}
       />
@@ -704,7 +714,14 @@ export function Sheet({ s, lang }: { s: SlipData; lang: PayslipLang }) {
       <AmountTable heading={t.earnings} amountLabel={t.amount} className="mt-3.5">
         <MainRow label={t.baseMonthly} amount={inr(s.baseSalary)} bold />
         {s.eligibleDays !== s.monthDays && (
-          <MainRow label={t.partMonth(s.eligibleDays, s.monthDays)} amount={inr(s.eligibleBase)} bold />
+          <MainRow
+            label={t.partMonth(s.eligibleDays, s.monthDays)}
+            amount={inr(s.eligibleBase)}
+            bold
+          />
+        )}
+        {(s.incentive ?? 0) > 0 && (
+          <MainRow label={t.incentives} amount={inr(s.incentive ?? 0)} bold />
         )}
       </AmountTable>
 
@@ -736,27 +753,38 @@ export function Sheet({ s, lang }: { s: SlipData; lang: PayslipLang }) {
       </AmountTable>
 
       {s.weekSplits && (
-        <div className="mt-3 rounded border border-neutral-300 bg-neutral-50 px-3 py-2">
-          <div className="mb-1.5 text-[11px] font-semibold uppercase text-neutral-700">
-            {t.splitTitle}
-          </div>
-          <div className="grid grid-cols-4 gap-2 text-center text-xs">
-            {([0, 1, 2, 3] as const).map((idx) => (
-              <div key={idx} className="rounded border border-neutral-300 bg-white px-2 py-1">
-                <div className="text-[10px] text-neutral-600">{t.weekLabel(idx + 1)}</div>
-                <div className="font-semibold tabular-nums">
-                  {s.weekSplits![idx] == null ? "—" : inr(s.weekSplits![idx]!)}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
+        <table className="mt-3.5 w-full border-collapse bg-white text-xs text-black">
+          <thead style={{ backgroundColor: "#fff", color: "#000" }}>
+            <tr>
+              <th colSpan={4} className={th} style={thStyle}>
+                {t.splitTitle}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              {([0, 1, 2, 3] as const).map((idx) => (
+                <td
+                  key={idx}
+                  className="w-1/4 border border-black bg-white px-2.5 py-1.5 text-center text-black"
+                >
+                  <div className="text-[11px] font-semibold">{t.weekLabel(idx + 1)}</div>
+                  <div className="mt-0.5 font-bold tabular-nums">
+                    {s.weekSplits![idx] == null ? "—" : inr(s.weekSplits![idx]!)}
+                  </div>
+                </td>
+              ))}
+            </tr>
+          </tbody>
+        </table>
       )}
 
       <TotalBox label={t.net} value={signed(s.netSalary - s.shortfall)} />
 
       {s.shortfall > 0 && (
-        <div className="mt-2 text-xs font-medium text-black">{t.shortfallNote(inr(s.shortfall))}</div>
+        <div className="mt-2 text-xs font-medium text-black">
+          {t.shortfallNote(inr(s.shortfall))}
+        </div>
       )}
 
       <SheetFooter t={t} />
@@ -772,6 +800,7 @@ export function WeeklySheet({ s, lang }: { s: WeeklySlipData; lang: PayslipLang 
   const t = dictFor(lang);
   const f = formatters(lang);
   const day = (n: number) => f.date(`${s.month}-${pad2(n)}`);
+  const spanDays = Math.max(1, s.toDay - s.fromDay + 1);
 
   return (
     <SheetFrame lang={lang}>
@@ -786,7 +815,7 @@ export function WeeklySheet({ s, lang }: { s: WeeklySlipData; lang: PayslipLang 
         name={s.name}
         role={s.role}
         phone={s.phone}
-        period={`${day(s.fromDay)} – ${day(s.toDay)}`}
+        period={`${day(s.fromDay)} – ${day(s.toDay)} (${spanDays} ${spanDays === 1 ? "day" : "days"})`}
       />
 
       {/* Reduction */}
@@ -812,7 +841,7 @@ export function WeeklySheet({ s, lang }: { s: WeeklySlipData; lang: PayslipLang 
 
       <TotalBox label={t.weekTotal} value={`− ${inr(s.total)}`} />
 
-      <div className="mt-2 text-xs text-neutral-600">{t.weekNote(day(1), day(s.toDay))}</div>
+      <div className="mt-2 text-xs text-black">{t.weekNote(day(1), day(s.toDay))}</div>
 
       <SheetFooter t={t} />
     </SheetFrame>
@@ -899,19 +928,31 @@ export function Payslip({
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Tamil:wght@400;500;600;700&display=swap');
 
-        /* Force readable colours on the sheet, on screen and in print */
+        /* Force plain white & solid black boxed styling on screen and in print */
         .payslip-sheet {
-          color: #000;
-          background: #fff;
+          color: #000 !important;
+          background: #fff !important;
           font-family: 'Manrope', 'Noto Sans Tamil', 'Latha', 'Nirmala UI', sans-serif;
         }
-        .payslip-sheet .brand-print,
-        .payslip-sheet .brand-print * { color: #000; }
-        .payslip-sheet .brand-print .text-neutral-600 { color: #525252; }
+        .payslip-sheet,
         .payslip-sheet * {
+          color: #000 !important;
           -webkit-print-color-adjust: exact;
           print-color-adjust: exact;
         }
+        .payslip-sheet table,
+        .payslip-sheet thead,
+        .payslip-sheet thead tr,
+        .payslip-sheet thead th,
+        .payslip-sheet tbody,
+        .payslip-sheet tbody tr,
+        .payslip-sheet tbody td {
+          background: #fff !important;
+          background-color: #fff !important;
+          color: #000 !important;
+        }
+        .payslip-sheet .brand-print,
+        .payslip-sheet .brand-print * { color: #000 !important; }
 
         .payslip-sheet[data-payslip-lang="ta"] *,
         .payslip-sheet[data-payslip-lang="bilingual"] * {
@@ -924,7 +965,7 @@ export function Payslip({
           .payslip-portal { position: static !important; background: none !important; padding: 0 !important; overflow: visible !important; display: block !important; }
           .no-print { display: none !important; }
           .payslip-sheet {
-            border: 1px solid #a3a3a3 !important;
+            border: 1.5px solid #000 !important;
             box-shadow: none !important;
             margin: 0 !important;
             max-width: none !important;

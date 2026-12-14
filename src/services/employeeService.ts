@@ -144,7 +144,9 @@ function fromDoc(id: string, d: Record<string, any>): EmployeeRecord {
     updatedAt: String(d["updatedAt"] ?? ""),
   };
   const s = d["salary"];
-  const rawMonthly = s ? (toOptNum(s.monthlyBase) ?? toOptNum(s.monthlySalary)) : toOptNum(d["monthlyBase"]);
+  const rawMonthly = s
+    ? (toOptNum(s.monthlyBase) ?? toOptNum(s.monthlySalary))
+    : toOptNum(d["monthlyBase"]);
   const rawWeekly = s ? toOptNum(s.weeklyRate) : toOptNum(d["weeklyRate"]);
   const rawDaily = s ? toOptNum(s.dailyRate) : toOptNum(d["dailyRate"]);
   const settings: SalarySettings | undefined =
@@ -165,8 +167,7 @@ function fromDoc(id: string, d: Record<string, any>): EmployeeRecord {
 }
 
 export function errorMessage(err: unknown) {
-  const code =
-    typeof err === "object" && err !== null && "code" in err ? String(err.code) : "";
+  const code = typeof err === "object" && err !== null && "code" in err ? String(err.code) : "";
   if (code.includes("permission-denied")) {
     return "You do not have permission to do this. Please contact the owner.";
   }
@@ -233,11 +234,7 @@ export function useEmployees(options: { includeLeft?: boolean } = {}) {
 }
 
 /** Add a new employee or update an existing one (same id). */
-export async function saveEmployee(
-  employee: Employee,
-  settings: SalarySettings,
-  role: string,
-) {
+export async function saveEmployee(employee: Employee, settings: SalarySettings, role: string) {
   // Only check for a duplicate when a phone number was entered
   const phone = digits(employee.phone);
   if (phone) {

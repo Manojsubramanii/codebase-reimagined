@@ -2,7 +2,7 @@ import { useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import {
   GoogleAuthProvider,
-  browserSessionPersistence,
+  browserLocalPersistence,
   setPersistence,
   signInWithPopup,
   signOut,
@@ -26,8 +26,8 @@ function LoginPage() {
     setLoading(true);
 
     try {
-      // Persist sign-in for the browser session; our 30-minute inactivity timer handles expiry
-      await setPersistence(auth, browserSessionPersistence);
+      // Share sign-in across tabs/pop-out windows; our 30-minute inactivity timer handles expiry
+      await setPersistence(auth, browserLocalPersistence);
 
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: "select_account" });
@@ -50,15 +50,12 @@ function LoginPage() {
         role: access.role,
         roles: access.roles,
       };
-      startSession(sessionUser, false);
+      startSession(sessionUser, true);
 
       await navigate({ to: roleRoutes[access.role] });
     } catch (err: unknown) {
       console.error("login error:", err);
-      const code =
-        typeof err === "object" && err !== null && "code" in err
-          ? String(err.code)
-          : "";
+      const code = typeof err === "object" && err !== null && "code" in err ? String(err.code) : "";
 
       if (code === "auth/popup-closed-by-user") {
         setError("Sign-in was cancelled.");
@@ -91,9 +88,7 @@ function LoginPage() {
           <img src={logo} alt="" className="mx-auto h-20 w-auto" />
           <h1 className="mt-3 text-2xl font-bold text-primary">Maayon Groups</h1>
           <p className="text-sm font-medium text-foreground">Krishna Traders</p>
-          <p className="mt-2 text-sm text-muted-foreground">
-            People & Pay Management
-          </p>
+          <p className="mt-2 text-sm text-muted-foreground">People & Pay Management</p>
         </div>
 
         <div className="mb-6">

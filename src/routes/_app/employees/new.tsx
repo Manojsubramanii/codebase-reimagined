@@ -13,13 +13,15 @@ export const Route = createFileRoute("/_app/employees/new")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  component: () => {
-    const navigate = useNavigate();
-    return (
-      <>
-        <PageHeader title="Add Employee" subtitle="Fields marked * are required" />
-        <EmployeeForm onSaved={(id) => navigate({ to: "/employees/$id", params: { id } })} />
-      </>
-    );
-  },
+  component: NewEmployeePage,
 });
+
+function NewEmployeePage() {
+  const navigate = useNavigate();
+  return (
+    <>
+      <PageHeader title="Add Employee" subtitle="Fields marked * are required" />
+      <EmployeeForm onSaved={(id) => navigate({ to: "/employees/$id", params: { id } })} />
+    </>
+  );
+}

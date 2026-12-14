@@ -1,15 +1,14 @@
 import {
   Check,
   CheckCircle2,
-  Copy,
   ExternalLink,
   MessageCircle,
   Printer,
   RotateCcw,
   Save,
+  Send,
 } from "lucide-react";
-import { useEffect, useState } from "react";
-import { toast } from "sonner";
+import { useEffect, useMemo, useState } from "react";
 import { Row } from "@/components/ui-bits";
 import { Button } from "@/components/ui/button";
 import {
@@ -22,11 +21,10 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { fmtDate, fmtMonth, inr, todayISO } from "@/lib/calc";
+import { buildWhatsAppUrl } from "@/lib/whatsapp";
 import {
   WEEKS,
   buildWhatsAppMessage,
-  cleanWhatsAppPhone,
-  defaultRefNo,
   formatPaymentDate,
   type PayrollEmployeeRow,
   type WeekNumber,
@@ -42,8 +40,9 @@ export function EmployeePayrollDialog({
   busy,
   onClose,
   onSave,
+  onSaveIncentive,
   onMarkPaidClick,
-  onEditRefClick,
+  onEditDateClick,
   onPrintPayslip,
   onUndo,
 }: {
@@ -52,14 +51,26 @@ export function EmployeePayrollDialog({
   busy: boolean;
   onClose: () => void;
   onSave: (row: PayrollEmployeeRow) => void;
+  onSaveIncentive: (row: PayrollEmployeeRow, incentive: number) => void;
   onMarkPaidClick: (row: PayrollEmployeeRow) => void;
-  onEditRefClick: (row: PayrollEmployeeRow) => void;
+  onEditDateClick: (row: PayrollEmployeeRow) => void;
   onPrintPayslip: (row: PayrollEmployeeRow) => void;
   onUndo: (row: PayrollEmployeeRow) => void;
 }) {
+  const [incInput, setIncInput] = useState("");
+
+  useEffect(() => {
+    if (!row) return;
+    const cur = row.slip.incentive ?? 0;
+    setIncInput(cur > 0 ? String(cur) : "");
+  }, [row]);
+
   if (!row) return null;
   const v = row.slip;
   const sp = row.saved;
+  const currentIncentive = v.incentive ?? 0;
+  const parsedInc = Math.max(0, Number(incInput) || 0);
+  const incDirty = parsedInc !== currentIncentive;
 
   return (
     <Dialog open={!!row} onOpenChange={(open) => !open && onClose()}>
@@ -67,9 +78,7 @@ export function EmployeePayrollDialog({
         <DialogHeader>
           <DialogTitle className="flex flex-wrap items-center justify-between gap-2 pr-6 text-primary">
             <span>{row.rec.employee.name}</span>
-            <span className="text-xs font-medium text-muted-foreground">
-              {fmtMonth(month)}
-            </span>
+            <span className="text-xs font-medium text-muted-foreground">{fmtMonth(month)}</span>
           </DialogTitle>
           <DialogDescription>
             {row.rec.role ? `${row.rec.role} · ` : ""}
@@ -87,9 +96,7 @@ export function EmployeePayrollDialog({
                 key={w}
                 className="rounded-md border border-border/70 bg-card px-2.5 py-2 text-center"
               >
-                <div className="text-[11px] font-medium text-muted-foreground">
-                  Week {w}
-                </div>
+                <div className="text-[11px] font-medium text-muted-foreground">Week {w}</div>
                 <div className="mt-0.5 text-sm font-bold tabular-nums text-foreground">
                   {amt === null ? "—" : inr(amt)}
                 </div>
@@ -104,13 +111,7 @@ export function EmployeePayrollDialog({
                           : "text-slate-500"
                   }`}
                 >
-                  {amt === null
-                    ? "Off"
-                    : isPaid
-                      ? "Paid"
-                      : sp
-                        ? "Pending"
-                        : "Draft"}
+                  {amt === null ? "Off" : isPaid ? "Paid" : sp ? "Pending" : "Draft"}
                 </div>
               </div>
             );
@@ -121,6 +122,43 @@ export function EmployeePayrollDialog({
         <div className="rounded-lg border border-border bg-background/50 px-3.5 py-2.5">
           <Row label="Base salary" value={inr(v.baseSalary)} />
           <Row label={`Eligible (${v.eligibleDays} days)`} value={inr(v.eligibleBase)} />
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/50 py-1.5 text-sm">
+            <span className="text-muted-foreground">Incentives</span>
+            <div className="flex items-center gap-1.5">
+              <div className="relative w-28">
+                <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
+                  ₹
+                </span>
+                <Input
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={incInput}
+                  onChange={(e) => setIncInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && incDirty && !busy) {
+                      e.preventDefault();
+                      onSaveIncentive(row, parsedInc);
+                    }
+                  }}
+                  placeholder="0"
+                  aria-label="Incentive amount"
+                  className="h-7 bg-card pl-5 pr-2 text-right text-xs tabular-nums"
+                />
+              </div>
+              {incDirty && (
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-7 px-2.5 text-xs"
+                  disabled={busy}
+                  onClick={() => onSaveIncentive(row, parsedInc)}
+                >
+                  Apply
+                </Button>
+              )}
+            </div>
+          </div>
           <Row label="PF" value={`− ${inr(v.pf)}`} />
           <Row
             label={`Leave (${v.fullLeave} full, ${v.halfLeave} half)`}
@@ -171,14 +209,16 @@ export function EmployeePayrollDialog({
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs">
           <div>
             <span className="text-muted-foreground">Payment Date: </span>
-            <span className="font-semibold tabular-nums">
-              {formatPaymentDate(row.paymentDate)}
-            </span>
+            <span className="font-semibold tabular-nums">{formatPaymentDate(row.paymentDate)}</span>
           </div>
-          <div>
-            <span className="text-muted-foreground">Ref No.: </span>
-            <span className="font-mono font-semibold">{row.refNo || "—"}</span>
-          </div>
+          {currentIncentive > 0 && (
+            <div>
+              <span className="text-muted-foreground">Incentives: </span>
+              <span className="font-semibold text-emerald-700 tabular-nums">
+                + {inr(currentIncentive)}
+              </span>
+            </div>
+          )}
         </div>
 
         <DialogFooter className="gap-2 sm:gap-2">
@@ -199,9 +239,9 @@ export function EmployeePayrollDialog({
               type="button"
               variant="outline"
               disabled={busy}
-              onClick={() => onEditRefClick(row)}
+              onClick={() => onEditDateClick(row)}
             >
-              Edit Ref / Date
+              Edit Payment Date
             </Button>
           )}
           <Button type="button" variant="outline" onClick={() => onPrintPayslip(row)}>
@@ -209,12 +249,7 @@ export function EmployeePayrollDialog({
             Payslip
           </Button>
           {sp && (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy}
-              onClick={() => onUndo(row)}
-            >
+            <Button type="button" variant="outline" disabled={busy} onClick={() => onUndo(row)}>
               <RotateCcw />
               Undo
             </Button>
@@ -226,7 +261,7 @@ export function EmployeePayrollDialog({
 }
 
 /* ------------------------------------------------------------------ */
-/* Payment Date & Ref No. Dialog (Mark Paid / Week Pay / Edit Ref)     */
+/* Payment Date Dialog (Mark Paid / Week Pay / Edit Date)              */
 /* ------------------------------------------------------------------ */
 
 export type PaymentPromptState =
@@ -246,19 +281,16 @@ export function PaymentRefDialog({
   month: string;
   busy: boolean;
   onClose: () => void;
-  onConfirm: (data: { paidOn: string; refNo: string }) => void;
+  onConfirm: (data: { paidOn: string }) => void;
 }) {
   const [paidOn, setPaidOn] = useState(todayISO());
-  const [refNo, setRefNo] = useState("");
 
   useEffect(() => {
     if (!prompt) return;
     if (prompt.kind === "week-pay") {
       setPaidOn(todayISO());
-      setRefNo(`WK${prompt.week}-${month.replace("-", "").slice(2)}`);
     } else {
       setPaidOn(prompt.row.paymentDate || todayISO());
-      setRefNo(prompt.row.refNo || defaultRefNo(month, prompt.row.index));
     }
   }, [prompt, month]);
 
@@ -268,13 +300,13 @@ export function PaymentRefDialog({
     prompt.kind === "week-pay"
       ? `Mark Week ${prompt.week} as Paid`
       : prompt.kind === "employee-edit"
-        ? `Update Payment Details — ${prompt.row.rec.employee.name}`
+        ? `Update Payment Date — ${prompt.row.rec.employee.name}`
         : `Mark Salary Paid — ${prompt.row.rec.employee.name}`;
 
   const desc =
     prompt.kind === "week-pay"
-      ? `Record payment date and transaction reference for Week ${prompt.week} (${fmtMonth(month)}).`
-      : `Confirm payment date and transaction reference number (${inr(prompt.row.slip.netSalary)}).`;
+      ? `Record payment date for Week ${prompt.week} (${fmtMonth(month)}).`
+      : `Confirm payment date (${inr(prompt.row.slip.netSalary)}).`;
 
   return (
     <Dialog open={!!prompt} onOpenChange={(open) => !open && onClose()}>
@@ -288,13 +320,11 @@ export function PaymentRefDialog({
           className="space-y-3"
           onSubmit={(e) => {
             e.preventDefault();
-            onConfirm({ paidOn: paidOn || todayISO(), refNo: refNo.trim() });
+            onConfirm({ paidOn: paidOn || todayISO() });
           }}
         >
           <div>
-            <label className="mb-1 block text-xs font-semibold text-foreground">
-              Payment Date
-            </label>
+            <label className="mb-1 block text-xs font-semibold text-foreground">Payment Date</label>
             <Input
               type="date"
               value={paidOn}
@@ -304,26 +334,13 @@ export function PaymentRefDialog({
             />
           </div>
 
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-foreground">
-              Transaction / Reference No.
-            </label>
-            <Input
-              type="text"
-              value={refNo}
-              onChange={(e) => setRefNo(e.target.value)}
-              placeholder="e.g. TXN00123 or UPI Ref"
-              className="bg-background font-mono"
-            />
-          </div>
-
           <DialogFooter className="gap-2 pt-2">
             <Button type="button" variant="outline" onClick={onClose}>
               Cancel
             </Button>
             <Button type="submit" disabled={busy}>
               <CheckCircle2 />
-              {busy ? "Saving…" : prompt.kind === "employee-edit" ? "Update Details" : "Confirm Paid"}
+              {busy ? "Saving…" : prompt.kind === "employee-edit" ? "Update Date" : "Confirm Paid"}
             </Button>
           </DialogFooter>
         </form>
@@ -352,38 +369,40 @@ export function WhatsAppQueueDialog({
   onClose: () => void;
 }) {
   const [sentIds, setSentIds] = useState<Record<string, boolean>>({});
-  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) {
-      setCopiedId(null);
+      setSentIds({});
     }
   }, [open]);
 
-  const copyText = async (id: string, text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedId(id);
-      toast.success("Message copied to clipboard.");
-      setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 1500);
-    } catch {
-      toast.error("Could not copy message.");
-    }
-  };
+  const items = useMemo(
+    () =>
+      rows.map((r) => {
+        const msg = buildWhatsAppMessage({
+          template,
+          includeDetails,
+          row: r,
+          month,
+        });
+        const href = buildWhatsAppUrl(r.rec.employee.phone, msg);
+        return { row: r, msg, href };
+      }),
+    [rows, template, includeDetails, month],
+  );
 
-  const copyAll = async () => {
-    const all = rows
-      .map(
-        (r) =>
-          `--- ${r.rec.employee.name} (${r.rec.employee.phone || "No phone"}) ---\n${buildWhatsAppMessage({
-            template,
-            includeDetails,
-            row: r,
-            month,
-          })}`,
-      )
-      .join("\n\n");
-    await copyText("__all__", all);
+  const sendableItems = items.filter((item) => Boolean(item.href));
+  const pendingItems = sendableItems.filter((item) => !sentIds[item.row.rec.employee.id]);
+  const nextItem = pendingItems[0];
+  const openedCount = sendableItems.length - pendingItems.length;
+
+  const markOpened = (id: string) => {
+    setTimeout(() => {
+      setSentIds((prev) => ({
+        ...prev,
+        [id]: true,
+      }));
+    }, 0);
   };
 
   return (
@@ -395,33 +414,74 @@ export function WhatsAppQueueDialog({
             WhatsApp Payroll Messages · {fmtMonth(month)}
           </DialogTitle>
           <DialogDescription>
-            Click &ldquo;Send on WhatsApp&rdquo; for each employee to open their pre-filled message in WhatsApp.
+            Send each employee individually on WhatsApp using &ldquo;Send on WhatsApp&rdquo;.
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex items-center justify-between gap-2 border-b border-border pb-3">
-          <span className="text-xs text-muted-foreground">
-            {rows.length} employee{rows.length === 1 ? "" : "s"} in list ·{" "}
-            {Object.values(sentIds).filter(Boolean).length} opened
-          </span>
-          <Button type="button" size="sm" variant="outline" onClick={copyAll}>
-            {copiedId === "__all__" ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-            Copy All Messages
-          </Button>
+        <div className="space-y-2.5 border-b border-border pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs text-muted-foreground">
+              {rows.length} employee{rows.length === 1 ? "" : "s"} · {openedCount} of{" "}
+              {sendableItems.length} sent
+            </span>
+            {openedCount > 0 && (
+              <Button type="button" size="sm" variant="ghost" onClick={() => setSentIds({})}>
+                <RotateCcw className="size-3.5" />
+                Reset
+              </Button>
+            )}
+          </div>
+
+          {sendableItems.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2.5">
+              {nextItem && nextItem.href ? (
+                <>
+                  <div className="text-xs">
+                    <span className="font-semibold text-emerald-950">
+                      Next ({openedCount + 1} of {sendableItems.length}):{" "}
+                      {nextItem.row.rec.employee.name}
+                    </span>
+                    <span className="ml-2 text-emerald-800">{nextItem.row.rec.employee.phone}</span>
+                  </div>
+                  <Button
+                    asChild
+                    size="sm"
+                    className="h-8 bg-emerald-700 text-xs font-semibold text-white hover:bg-emerald-800"
+                  >
+                    <a
+                      href={nextItem.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => markOpened(nextItem.row.rec.employee.id)}
+                    >
+                      <Send className="size-3.5" />
+                      Send on WhatsApp ({openedCount + 1}/{sendableItems.length})
+                    </a>
+                  </Button>
+                </>
+              ) : (
+                <div className="flex w-full items-center justify-between gap-2 text-xs font-semibold text-emerald-800">
+                  <span className="inline-flex items-center gap-1.5">
+                    <CheckCircle2 className="size-4" />
+                    All {sendableItems.length} employee WhatsApp messages sent!
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 bg-white text-xs"
+                    onClick={() => setSentIds({})}
+                  >
+                    Send Again
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="space-y-2.5">
-          {rows.map((r) => {
-            const phone = cleanWhatsAppPhone(r.rec.employee.phone);
-            const msg = buildWhatsAppMessage({
-              template,
-              includeDetails,
-              row: r,
-              month,
-            });
-            const href = phone
-              ? `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`
-              : undefined;
+          {items.map(({ row: r, msg, href }) => {
             const sent = sentIds[r.rec.employee.id];
 
             return (
@@ -440,53 +500,35 @@ export function WhatsAppQueueDialog({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  {href ? (
                     <Button
-                      type="button"
+                      asChild
                       size="sm"
-                      variant="outline"
-                      className="h-8 text-xs"
-                      onClick={() => copyText(r.rec.employee.id, msg)}
+                      className={`h-8 text-xs text-white ${
+                        sent
+                          ? "bg-emerald-800 hover:bg-emerald-900"
+                          : "bg-emerald-600 hover:bg-emerald-700"
+                      }`}
                     >
-                      {copiedId === r.rec.employee.id ? (
-                        <Check className="size-3.5 text-emerald-600" />
-                      ) : (
-                        <Copy className="size-3.5" />
-                      )}
-                      Copy
-                    </Button>
-
-                    {href ? (
-                      <Button
-                        asChild
-                        size="sm"
-                        className={`h-8 text-xs text-white ${
-                          sent
-                            ? "bg-emerald-800 hover:bg-emerald-900"
-                            : "bg-emerald-600 hover:bg-emerald-700"
-                        }`}
+                      <a
+                        href={href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => markOpened(r.rec.employee.id)}
                       >
-                        <a
-                          href={href}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={() =>
-                            setSentIds((prev) => ({
-                              ...prev,
-                              [r.rec.employee.id]: true,
-                            }))
-                          }
-                        >
-                          {sent ? <Check className="size-3.5" /> : <ExternalLink className="size-3.5" />}
-                          {sent ? "Opened" : "Send on WhatsApp"}
-                        </a>
-                      </Button>
-                    ) : (
-                      <span className="rounded-md bg-muted px-2.5 py-1 text-xs text-muted-foreground">
-                        Add phone to send
-                      </span>
-                    )}
-                  </div>
+                        {sent ? (
+                          <Check className="size-3.5" />
+                        ) : (
+                          <ExternalLink className="size-3.5" />
+                        )}
+                        {sent ? "Sent" : "Send on WhatsApp"}
+                      </a>
+                    </Button>
+                  ) : (
+                    <span className="rounded-md bg-muted px-2.5 py-1 text-xs text-muted-foreground">
+                      Add phone to send
+                    </span>
+                  )}
                 </div>
 
                 <pre className="mt-2 whitespace-pre-wrap rounded-md bg-muted/50 px-2.5 py-2 font-sans text-xs text-muted-foreground">
@@ -496,6 +538,87 @@ export function WhatsAppQueueDialog({
             );
           })}
         </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Rollback Paid Payroll Dialog                                        */
+/* ------------------------------------------------------------------ */
+
+export function RollbackPaidDialog({
+  open,
+  paidCount,
+  month,
+  busy,
+  onClose,
+  onRollbackToFirstTwoWeeks,
+  onRollbackToPending,
+}: {
+  open: boolean;
+  paidCount: number;
+  month: string;
+  busy: boolean;
+  onClose: () => void;
+  onRollbackToFirstTwoWeeks: () => void;
+  onRollbackToPending: () => void;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={(v) => !v && !busy && onClose()}>
+      <DialogContent className="max-w-md bg-card">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 text-primary">
+            <RotateCcw className="size-5 text-amber-600" />
+            Rollback Paid Status · {fmtMonth(month)}
+          </DialogTitle>
+          <DialogDescription>
+            {paidCount} employee payroll record{paidCount === 1 ? " is" : "s are"} currently marked
+            as Paid. Choose how to roll back their status:
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-2.5 py-1 text-xs text-muted-foreground">
+          <div className="rounded-lg border border-sky-200 bg-sky-50/70 p-3 text-sky-950">
+            <div className="font-semibold">Keep First 2 Weeks Paid (Partial)</div>
+            <p className="mt-0.5 text-sky-800">
+              Sets Monthly Payroll status to <strong>Partial</strong> with Week 1 &amp; Week 2 kept
+              as Paid and Week 3 &amp; Week 4 reopened as Pending.
+            </p>
+          </div>
+          <div className="rounded-lg border border-border bg-muted/40 p-3">
+            <div className="font-semibold text-foreground">Reset All Weeks to Pending</div>
+            <p className="mt-0.5">
+              Sets Monthly Payroll status to <strong>Pending</strong> with all 4 weeks unpaid.
+            </p>
+          </div>
+        </div>
+
+        <DialogFooter className="flex-col gap-2 sm:flex-col">
+          <Button
+            type="button"
+            className="w-full bg-primary text-primary-foreground hover:bg-primary/90"
+            disabled={busy || paidCount === 0}
+            onClick={onRollbackToFirstTwoWeeks}
+          >
+            <RotateCcw className="size-4" />
+            {busy ? "Rolling back…" : "Keep First 2 Weeks Paid (Partial)"}
+          </Button>
+          <div className="flex w-full gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              className="flex-1"
+              disabled={busy || paidCount === 0}
+              onClick={onRollbackToPending}
+            >
+              Reset to Pending
+            </Button>
+            <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
+              Cancel
+            </Button>
+          </div>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

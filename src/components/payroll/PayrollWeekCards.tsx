@@ -1,20 +1,32 @@
-import { CalendarDays, CheckCircle2, Clock, Download, Eye, Play } from "lucide-react";
+import {
+  CalendarDays,
+  CheckCircle2,
+  Clock,
+  MessageCircle,
+  Play,
+  Printer,
+  RotateCcw,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { inr } from "@/lib/calc";
+import { fmtDate, inr } from "@/lib/calc";
 import { cn } from "@/lib/utils";
 import type { WeekNumber, WeekSummary } from "./payrollTypes";
 
 type Props = {
   summaries: WeekSummary[];
+  month: string;
   monthLabel: string;
   busy: string;
   ready: boolean;
   hasEmployees: boolean;
-  selectedWeek: WeekNumber | null;
+  selectedWeek: WeekNumber;
   onStartWeek: (week: WeekNumber) => void;
   onMarkWeekPaid: (week: WeekNumber) => void;
-  onViewWeek: (week: WeekNumber) => void;
-  onDownloadWeek: (week: WeekNumber) => void;
+  onRollbackWeek?: (week: WeekNumber) => void;
+  onSelectWeek: (week: WeekNumber) => void;
+  onPrintWeek: (week: WeekNumber) => void;
+  onWhatsAppWeek?: (week: WeekNumber) => void;
+  whatsAppHrefFor?: (week: WeekNumber) => string;
 };
 
 const TOP_BAR_STYLE = {
@@ -23,8 +35,11 @@ const TOP_BAR_STYLE = {
   not_started: "bg-slate-300",
 } as const;
 
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
 export function PayrollWeekCards({
   summaries,
+  month,
   monthLabel,
   busy,
   ready,
@@ -32,8 +47,11 @@ export function PayrollWeekCards({
   selectedWeek,
   onStartWeek,
   onMarkWeekPaid,
-  onViewWeek,
-  onDownloadWeek,
+  onRollbackWeek,
+  onSelectWeek,
+  onPrintWeek,
+  onWhatsAppWeek,
+  whatsAppHrefFor,
 }: Props) {
   const isBusy = busy !== "";
 
@@ -42,16 +60,21 @@ export function PayrollWeekCards({
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <CalendarDays className="size-5 text-primary" />
-          <h2 className="text-lg font-bold text-primary">Weekly Payroll</h2>
+          <h2 className="text-lg font-bold text-primary">Weekly Payroll (4 Saturdays)</h2>
         </div>
         <span className="text-xs font-medium text-muted-foreground">
-          {monthLabel} · 4-Week Breakdown
+          {monthLabel} · Week 1 starts Day 1 → Saturday · Week 4 ends Month End
         </span>
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {summaries.map((w) => {
           const isSelected = selectedWeek === w.week;
+          const fromStr = fmtDate(`${month}-${pad2(w.fromDay)}`).replace(/\s+\d{4}$/, "");
+          const toStr = fmtDate(`${month}-${pad2(w.toDay)}`).replace(/\s+\d{4}$/, "");
+          const dayCount = Math.max(1, w.toDay - w.fromDay + 1);
+          const dayLabel = `${dayCount} ${dayCount === 1 ? "day" : "days"}`;
+
           return (
             <div
               key={w.week}
@@ -62,13 +85,19 @@ export function PayrollWeekCards({
             >
               <div className={cn("h-1.5 w-full", TOP_BAR_STYLE[w.status])} />
               <div className="p-4">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <div className="text-sm font-semibold text-foreground">{w.label}</div>
-                    <div className="text-[11px] text-muted-foreground">
-                      Days {w.fromDay}–{w.toDay}
+                <div className="flex items-start justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onSelectWeek(w.week)}
+                    className="text-left cursor-pointer"
+                  >
+                    <div className="text-sm font-semibold text-foreground hover:text-primary">
+                      {w.label}
                     </div>
-                  </div>
+                    <div className="mt-1 inline-flex items-center rounded border border-amber-300 bg-amber-100/90 px-2 py-0.5 text-[11px] font-bold text-amber-950 tabular-nums">
+                      {fromStr} – {toStr} ({dayLabel})
+                    </div>
+                  </button>
                   <WeekStatusBadge status={w.status} />
                 </div>
 
@@ -84,23 +113,37 @@ export function PayrollWeekCards({
 
                 <div className="mt-3.5 grid grid-cols-2 gap-2">
                   {w.status === "paid" ? (
-                    <Button
-                      type="button"
-                      variant={isSelected ? "default" : "outline"}
-                      size="sm"
-                      className="h-9 text-xs font-medium whitespace-nowrap"
-                      disabled={!ready || !hasEmployees}
-                      onClick={() => onViewWeek(w.week)}
-                    >
-                      <Eye className="size-3.5" />
-                      View Details
-                    </Button>
+                    onRollbackWeek ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="col-span-2 h-9 border-amber-300 text-xs font-medium text-amber-800 hover:bg-amber-50 whitespace-nowrap"
+                        disabled={!ready || !hasEmployees || isBusy}
+                        onClick={() => onRollbackWeek(w.week)}
+                      >
+                        <RotateCcw className="size-3.5" />
+                        {busy === `week-rollback-${w.week}` ? "Rolling back…" : "Rollback"}
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant={isSelected ? "default" : "outline"}
+                        size="sm"
+                        className="col-span-2 h-9 text-xs font-medium whitespace-nowrap"
+                        disabled={!ready || !hasEmployees}
+                        onClick={() => onSelectWeek(w.week)}
+                      >
+                        <CheckCircle2 className="size-3.5" />
+                        {isSelected ? "Selected" : "Select Week"}
+                      </Button>
+                    )
                   ) : w.status === "pending" ? (
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
-                      className="h-9 text-xs font-medium whitespace-nowrap"
+                      className="col-span-2 h-9 text-xs font-medium whitespace-nowrap"
                       disabled={!ready || !hasEmployees || isBusy}
                       onClick={() => onMarkWeekPaid(w.week)}
                     >
@@ -112,7 +155,7 @@ export function PayrollWeekCards({
                       type="button"
                       variant="outline"
                       size="sm"
-                      className="h-9 text-xs font-medium whitespace-nowrap"
+                      className="col-span-2 h-9 text-xs font-medium whitespace-nowrap"
                       disabled={!ready || !hasEmployees || isBusy}
                       onClick={() => onStartWeek(w.week)}
                     >
@@ -127,11 +170,42 @@ export function PayrollWeekCards({
                     size="sm"
                     className="h-9 text-xs font-medium whitespace-nowrap"
                     disabled={!ready || w.employeeCount === 0}
-                    onClick={() => onDownloadWeek(w.week)}
+                    onClick={() => onPrintWeek(w.week)}
                   >
-                    <Download className="size-3.5" />
-                    Download
+                    <Printer className="size-3.5" />
+                    Payslip
                   </Button>
+
+                  {ready && whatsAppHrefFor && w.employeeCount > 0 ? (
+                    <Button
+                      asChild
+                      variant="outline"
+                      size="sm"
+                      className="h-9 border-emerald-200 text-xs font-medium text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800 whitespace-nowrap"
+                    >
+                      <a
+                        href={whatsAppHrefFor(w.week)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => onWhatsAppWeek?.(w.week)}
+                      >
+                        <MessageCircle className="size-3.5" />
+                        WhatsApp
+                      </a>
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-9 border-emerald-200 text-xs font-medium text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800 whitespace-nowrap"
+                      disabled={!ready || w.employeeCount === 0 || !onWhatsAppWeek}
+                      onClick={() => onWhatsAppWeek?.(w.week)}
+                    >
+                      <MessageCircle className="size-3.5" />
+                      WhatsApp
+                    </Button>
+                  )}
                 </div>
               </div>
             </div>

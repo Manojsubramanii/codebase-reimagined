@@ -11,20 +11,17 @@ const firebaseConfig = {
     (import.meta.env["VITE_FIREBASE_AUTH_DOMAIN"] as string | undefined) ||
     "hr-managment-5ed6c.firebaseapp.com",
   projectId:
-    (import.meta.env["VITE_FIREBASE_PROJECT_ID"] as string | undefined) ||
-    "hr-managment-5ed6c",
+    (import.meta.env["VITE_FIREBASE_PROJECT_ID"] as string | undefined) || "hr-managment-5ed6c",
   storageBucket:
     (import.meta.env["VITE_FIREBASE_STORAGE_BUCKET"] as string | undefined) ||
     "hr-managment-5ed6c.firebasestorage.app",
   messagingSenderId:
-    (import.meta.env["VITE_FIREBASE_MESSAGING_SENDER_ID"] as string | undefined) ||
-    "592062430802",
+    (import.meta.env["VITE_FIREBASE_MESSAGING_SENDER_ID"] as string | undefined) || "592062430802",
   appId:
     (import.meta.env["VITE_FIREBASE_APP_ID"] as string | undefined) ||
     "1:592062430802:web:59ecb476d36771f4dfe98b",
   measurementId:
-    (import.meta.env["VITE_FIREBASE_MEASUREMENT_ID"] as string | undefined) ||
-    "G-SZ384YXQWW",
+    (import.meta.env["VITE_FIREBASE_MEASUREMENT_ID"] as string | undefined) || "G-SZ384YXQWW",
 };
 
 const app = getApps().length ? getApp() : initializeApp(firebaseConfig);

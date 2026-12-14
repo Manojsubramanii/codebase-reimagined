@@ -2,12 +2,13 @@ import { createFileRoute } from "@tanstack/react-router";
 import {
   CheckCircle2,
   Clock,
-  CloudUpload,
   Eye,
+  MessageCircle,
   MoreVertical,
   Play,
   Printer,
   Receipt,
+  RefreshCw,
   RotateCcw,
   Save,
   Search,
@@ -16,11 +17,16 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { EmptyState, PageHeader } from "@/components/AppShell";
-import { Payslip, type PayslipLang, type SlipData, type WeeklySlipData } from "@/components/Payslip";
-import { PayrollBottomRow } from "@/components/payroll/PayrollBottomRow";
+import {
+  Payslip,
+  type PayslipLang,
+  type SlipData,
+  type WeeklySlipData,
+} from "@/components/Payslip";
 import {
   EmployeePayrollDialog,
   PaymentRefDialog,
+  RollbackPaidDialog,
   WhatsAppQueueDialog,
   type PaymentPromptState,
 } from "@/components/payroll/PayrollDialogs";
@@ -30,7 +36,6 @@ import {
   computeActiveWeeks,
   computeRowStatus,
   computeWeekSummaries,
-  defaultRefNo,
   formatPaymentDate,
   splitNetAcrossWeeks,
   weekRange,
@@ -38,7 +43,7 @@ import {
   type RowStatus,
   type WeekNumber,
 } from "@/components/payroll/payrollTypes";
-import { Panel, Pill, Row, downloadFile, pageHead } from "@/components/ui-bits";
+import { pageHead } from "@/components/ui-bits";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -66,12 +71,13 @@ import {
   resolveEmployeeBaseSalary,
   round2,
   thisMonth,
-  todayISO,
 } from "@/lib/calc";
 import type { Lang } from "@/lib/payslipLabels";
 import { matchesName } from "@/lib/tamilSearch";
 import { SALARY_TYPES } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { computeWeeklyDeductionCalc } from "@/lib/weeklySlips";
+import { saveWeeklyWaHandoff, type WeeklyWaHandoffItem } from "@/lib/weeklyWaHandoff";
 import { useAdvances } from "@/services/advanceService";
 import { useAttendance } from "@/services/attendanceService";
 import { getDriveToken } from "@/services/driveService";
@@ -82,11 +88,13 @@ import {
   emergencyLinesFor,
   markPaid,
   payrollError,
+  rollbackPayrollBatch,
   savePayroll,
   setWeekPaidState,
   setWeekStarted,
   syncUnpaidPayroll,
   undoPayroll,
+  updateIncentive,
   updatePaymentMeta,
   usePayroll,
   type LeaveLine,
@@ -98,10 +106,6 @@ export const Route = createFileRoute("/_app/payroll")({
   head: pageHead("Monthly Payroll", "Calculate, save and pay monthly salaries at Maayon."),
   component: PayrollPage,
 });
-
-function Detail({ children }: { children: React.ReactNode }) {
-  return <div className="pl-3 text-xs text-muted-foreground">{children}</div>;
-}
 
 const defaultTemplate = (month: string) =>
   `Dear Employee,\nYour ${fmtMonth(month)} salary has been processed.\nThank you!`;
@@ -140,7 +144,7 @@ function RowStatusBadge({ status }: { status: RowStatus }) {
 }
 
 function PayrollPage() {
-  const { all: items, loading: empLoading, error: empError } = useEmployees();
+  const { all: items, loading: empLoading } = useEmployees();
   const adv = useAdvances();
   const emg = useEmergencies();
   const [month, setMonth] = useState(thisMonth());
@@ -161,30 +165,46 @@ function PayrollPage() {
   const [mode, setMode] = useState<"monthly" | "weekly">("monthly");
   const [lang, setLang] = useState<Lang>("en");
 
-  // Search, filters, dialogs & WhatsApp template state
+  // Search, filters & dialogs state
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | RowStatus>("all");
-  const [selectedWeek, setSelectedWeek] = useState<WeekNumber | null>(null);
   const [detailEmpId, setDetailEmpId] = useState<string | null>(null);
   const [paymentPrompt, setPaymentPrompt] = useState<PaymentPromptState>(null);
+  const [rollbackOpen, setRollbackOpen] = useState(false);
   const [waOpen, setWaOpen] = useState(false);
   const [waTargetId, setWaTargetId] = useState<string | null>(null);
-  const [waMessage, setWaMessage] = useState(() => defaultTemplate(month));
-  const [waCustomized, setWaCustomized] = useState(false);
-  const [includeDetails, setIncludeDetails] = useState(true);
+  const [incentiveDrafts, setIncentiveDrafts] = useState<Record<string, string>>({});
 
   useEffect(() => {
-    if (!waCustomized) {
-      setWaMessage(defaultTemplate(month));
+    try {
+      const raw = localStorage.getItem(`maayon_incentive_drafts_${month}`);
+      setIncentiveDrafts(raw ? (JSON.parse(raw) as Record<string, string>) : {});
+    } catch {
+      setIncentiveDrafts({});
     }
-  }, [month, waCustomized]);
+  }, [month]);
 
-  const error = empError || adv.error || emg.error || att.error || pay.error || prevPay.error;
+  const persistIncentiveDrafts = (next: Record<string, string>) => {
+    setIncentiveDrafts(next);
+    try {
+      if (Object.keys(next).length === 0) {
+        localStorage.removeItem(`maayon_incentive_drafts_${month}`);
+      } else {
+        localStorage.setItem(`maayon_incentive_drafts_${month}`, JSON.stringify(next));
+      }
+    } catch {
+      /* storage unavailable */
+    }
+  };
+
   const ready =
     !empLoading && !adv.loading && !emg.loading && !att.loading && !pay.loading && !prevPay.loading;
 
   const carryMap = useMemo(
-    () => new Map<string, number>(prevPay.records.map((r) => [r.employeeId, r.shortfall] as [string, number])),
+    () =>
+      new Map<string, number>(
+        prevPay.records.map((r) => [r.employeeId, r.shortfall] as [string, number]),
+      ),
     [prevPay.records],
   );
 
@@ -204,9 +224,19 @@ function PayrollPage() {
   );
 
   const savedMap = useMemo(
-    () => new Map<string, PayrollRecord>(pay.records.map((r) => [r.employeeId, r] as [string, PayrollRecord])),
+    () =>
+      new Map<string, PayrollRecord>(
+        pay.records.map((r) => [r.employeeId, r] as [string, PayrollRecord]),
+      ),
     [pay.records],
   );
+
+  const incentiveFor = (empId: string) => {
+    if (incentiveDrafts[empId] !== undefined) {
+      return Math.max(0, round2(Number(incentiveDrafts[empId]) || 0));
+    }
+    return savedMap.get(empId)?.incentive ?? 0;
+  };
 
   function slipFor(rec: EmployeeRecord): SlipData {
     const e = rec.employee;
@@ -227,6 +257,7 @@ function PayrollPage() {
         baseSalary: sp.baseSalary,
         eligibleDays: sp.eligibleDays,
         eligibleBase: sp.eligibleBase,
+        incentive: sp.incentive,
         pf: sp.pf,
         fullLeave: sp.fullLeave,
         halfLeave: sp.halfLeave,
@@ -248,7 +279,10 @@ function PayrollPage() {
     const baseSalary = resolveEmployeeBaseSalary(s, dim);
     const leaveLines: LeaveLine[] = att.records
       .filter((r) => r.employeeId === e.id && r.status !== "full")
-      .map((r) => ({ date: r.date, kind: r.status === "leave" ? ("full" as const) : ("half" as const) }))
+      .map((r) => ({
+        date: r.date,
+        kind: r.status === "leave" ? ("full" as const) : ("half" as const),
+      }))
       .sort((a, b) => a.date.localeCompare(b.date));
     const fullLeave = leaveLines.filter((l) => l.kind === "full").length;
     const halfLeave = leaveLines.length - fullLeave;
@@ -263,9 +297,10 @@ function PayrollPage() {
     const previous = round2(advanceLines.reduce((t, l) => t + l.amount, 0));
     const emergency = round2(emergencyLines.reduce((t, l) => t + l.amount, 0));
     const carry = carryMap.get(e.id) ?? 0;
+    const incentive = incentiveFor(e.id);
     const r = computePayroll({
       base: baseSalary,
-      pf: s?.pfApplicable ? s.pfAmount ?? 0 : 0,
+      pf: s?.pfApplicable ? (s.pfAmount ?? 0) : 0,
       joining: e.joiningDate || monthStart,
       leaving: e.leavingDate,
       month,
@@ -273,6 +308,7 @@ function PayrollPage() {
       halfLeave,
       previous,
       emergency,
+      incentive,
       carry,
     });
 
@@ -281,6 +317,7 @@ function PayrollPage() {
       baseSalary,
       eligibleDays: r.eligibleDays,
       eligibleBase: r.eligibleBase,
+      incentive: r.incentive,
       pf: r.pf,
       fullLeave,
       halfLeave,
@@ -300,75 +337,21 @@ function PayrollPage() {
 
   /** Cumulative weekly reduction calculation (for Weekly Deductions mode). */
   function calcWeek(rec: EmployeeRecord, w: number) {
-    const e = rec.employee;
-    const v = slipFor(rec);
-    const fromDay = 1;
-    const toDay = weekRange(w, dim).to;
-    const wStart = `${month}-01`;
-    const wEnd = `${month}-${String(toDay).padStart(2, "0")}`;
-
-    const joining = e.joiningDate.slice(0, 10);
-    const leaving = e.leavingDate ? e.leavingDate.slice(0, 10) : null;
-    const lo = joining > wStart ? joining : wStart;
-    const hi = leaving && leaving < wEnd ? leaving : wEnd;
-    const days = lo <= hi ? Math.round((Date.parse(hi) - Date.parse(lo)) / 86400000) + 1 : 0;
-
-    const leaveLines = v.leaveLines;
-    const fullLeave = v.fullLeave;
-    const halfLeave = v.halfLeave;
-    const leaveDeduction = v.leaveDeduction;
-
-    const gotLines = adv.records
-      .filter((a) => a.employeeId === e.id && a.date >= wStart && a.date <= wEnd)
-      .sort((a, b) => a.date.localeCompare(b.date))
-      .map((a) => ({ id: a.id, date: a.date, amount: a.amount, note: a.note }));
-    const gotTotal = round2(gotLines.reduce((t, l) => t + l.amount, 0));
-
-    const pf = v.pf;
-    const emergencyLines = v.emergencyLines;
-    const emergencyDeduction = v.emergencyDeduction;
-
-    const total = round2(pf + leaveDeduction + gotTotal + emergencyDeduction);
-    return {
-      fromDay,
-      toDay,
-      days,
-      pf,
-      fullLeave,
-      halfLeave,
-      leaveDeduction,
-      leaveLines,
-      gotLines,
-      gotTotal,
-      emergencyLines,
-      emergencyDeduction,
-      total,
-    };
+    return computeWeeklyDeductionCalc({
+      rec,
+      month,
+      dim,
+      week: w,
+      attRecords: att.records,
+      advRecords: adv.records,
+      emgAdvances: emg.advances,
+      emgRepayments: emg.repayments,
+      saved: savedMap.get(rec.employee.id),
+    });
   }
 
   function buildWeekly(rec: EmployeeRecord, w: number): WeeklySlipData {
-    const e = rec.employee;
-    const c = calcWeek(rec, w);
-    return {
-      month,
-      monthDays: dim,
-      week: w,
-      fromDay: c.fromDay,
-      toDay: c.toDay,
-      name: e.name,
-      role: rec.role,
-      phone: e.phone,
-      pf: c.pf,
-      fullLeave: c.fullLeave,
-      halfLeave: c.halfLeave,
-      leaveDeduction: c.leaveDeduction,
-      leaveLines: c.leaveLines,
-      gotLines: c.gotLines,
-      gotTotal: c.gotTotal,
-      emergencyLines: c.emergencyLines,
-      emergencyDeduction: c.emergencyDeduction,
-      total: c.total,
-    };
+    return calcWeek(rec, w).slip;
   }
 
   const rows: PayrollEmployeeRow[] = useMemo(
@@ -392,31 +375,36 @@ function PayrollPage() {
           paidWeeks,
           status,
           paymentDate: saved?.paidOn ?? null,
-          refNo: saved?.refNo ?? null,
         };
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [emps, savedMap, att.records, adv.records, emg.advances, emg.repayments, carryMap, month, dim],
+    [
+      emps,
+      savedMap,
+      incentiveDrafts,
+      att.records,
+      adv.records,
+      emg.advances,
+      emg.repayments,
+      carryMap,
+      month,
+      dim,
+    ],
   );
 
-  const weekSummaries = useMemo(() => computeWeekSummaries(rows, dim), [rows, dim]);
+  const weekSummaries = useMemo(() => computeWeekSummaries(rows, dim, month), [rows, dim, month]);
 
   const filteredRows = useMemo(() => {
     const q = search.trim().toLowerCase();
     return rows.filter((r) => {
       if (statusFilter !== "all" && r.status !== statusFilter) return false;
-      if (selectedWeek !== null && r.weekAmounts[selectedWeek] === null) return false;
       if (!q) return true;
-      return (
-        matchesName(r.rec.employee.name, search) ||
-        r.rec.role.toLowerCase().includes(q) ||
-        (r.refNo ?? "").toLowerCase().includes(q)
-      );
+      return matchesName(r.rec.employee.name, search) || r.rec.role.toLowerCase().includes(q);
     });
-  }, [rows, search, statusFilter, selectedWeek]);
+  }, [rows, search, statusFilter]);
 
   const detailRow = useMemo(
-    () => (detailEmpId ? rows.find((r) => r.rec.employee.id === detailEmpId) ?? null : null),
+    () => (detailEmpId ? (rows.find((r) => r.rec.employee.id === detailEmpId) ?? null) : null),
     [detailEmpId, rows],
   );
 
@@ -431,6 +419,7 @@ function PayrollPage() {
       baseSalary: sl.baseSalary,
       eligibleDays: sl.eligibleDays,
       eligibleBase: sl.eligibleBase,
+      incentive: sl.incentive ?? 0,
       pf: sl.pf,
       fullLeave: sl.fullLeave,
       halfLeave: sl.halfLeave,
@@ -462,9 +451,43 @@ function PayrollPage() {
   const saveOne = (row: PayrollEmployeeRow) =>
     run(
       row.rec.employee.id,
-      () => savePayroll(toRecord(row.rec, [...WEEKS])),
+      async () => {
+        await savePayroll(toRecord(row.rec, [...WEEKS]));
+        if (incentiveDrafts[row.rec.employee.id] !== undefined) {
+          const next = { ...incentiveDrafts };
+          delete next[row.rec.employee.id];
+          persistIncentiveDrafts(next);
+        }
+      },
       `Payroll saved for ${row.rec.employee.name}.`,
     );
+
+  const commitIncentive = async (rec: EmployeeRecord, amount: number) => {
+    const empId = rec.employee.id;
+    const clean = Math.max(0, round2(amount || 0));
+    const saved = savedMap.get(empId);
+    const next = { ...incentiveDrafts };
+    if (saved) {
+      delete next[empId];
+      persistIncentiveDrafts(next);
+      if (clean === saved.incentive) return;
+      await run(
+        `inc-${empId}`,
+        () => updateIncentive(saved, clean),
+        clean > 0
+          ? `Incentive (${inr(clean)}) saved for ${rec.employee.name}.`
+          : `Incentive cleared for ${rec.employee.name}.`,
+      );
+      return;
+    }
+
+    if (clean > 0) {
+      next[empId] = String(clean);
+    } else {
+      delete next[empId];
+    }
+    persistIncentiveDrafts(next);
+  };
 
   /* ---------------- Google Drive backup ---------------- */
 
@@ -484,9 +507,7 @@ function PayrollPage() {
       if (r.failed.length === 0) {
         toast.success(`${r.saved.length} payslips saved to Google Drive.`);
       } else {
-        toast.error(
-          `${r.saved.length} saved to Google Drive, ${r.failed.length} failed. Tap "Drive Backup" to try again.`,
-        );
+        toast.error(`${r.saved.length} saved to Google Drive, ${r.failed.length} failed.`);
       }
     } catch (err) {
       console.error("drive backup error:", err);
@@ -495,17 +516,6 @@ function PayrollPage() {
       setBusy("");
     }
   }
-
-  const backupNow = async () => {
-    try {
-      await getDriveToken();
-    } catch (err) {
-      console.error(err);
-      toast.error("Google Drive permission was not given.");
-      return;
-    }
-    await runBackup(backupList());
-  };
 
   const saveAll = async () => {
     setBusy("all");
@@ -530,6 +540,7 @@ function PayrollPage() {
             const live = toRecord(rec, [...WEEKS]);
             const changed =
               existing.baseSalary !== live.baseSalary ||
+              existing.incentive !== live.incentive ||
               existing.netSalary !== live.netSalary ||
               existing.eligibleDays !== live.eligibleDays ||
               existing.pf !== live.pf ||
@@ -548,6 +559,7 @@ function PayrollPage() {
           }
         }
       }
+      persistIncentiveDrafts({});
       toast.success("Payroll records saved for all employees.");
     } catch (err) {
       toast.error(payrollError(err));
@@ -581,7 +593,7 @@ function PayrollPage() {
       `Week ${w} payroll started.`,
     );
 
-  const handleConfirmPayment = async ({ paidOn, refNo }: { paidOn: string; refNo: string }) => {
+  const handleConfirmPayment = async ({ paidOn }: { paidOn: string }) => {
     if (!paymentPrompt) return;
 
     if (paymentPrompt.kind === "employee-edit") {
@@ -589,8 +601,8 @@ function PayrollPage() {
       if (!row.saved) return;
       await run(
         row.saved.id,
-        () => updatePaymentMeta(row.saved!.id, { paidOn, refNo: refNo || null }),
-        `Payment details updated for ${row.rec.employee.name}.`,
+        () => updatePaymentMeta(row.saved!.id, { paidOn }),
+        `Payment date updated for ${row.rec.employee.name}.`,
       );
       setPaymentPrompt(null);
       return;
@@ -605,7 +617,7 @@ function PayrollPage() {
           if (!row.saved) {
             await savePayroll(toRecord(row.rec, [...WEEKS]));
           }
-          await markPaid(id, refNo || defaultRefNo(month, row.index), paidOn);
+          await markPaid(id, null, paidOn);
         },
         `Marked ${row.rec.employee.name} as paid.`,
       );
@@ -633,7 +645,6 @@ function PayrollPage() {
               startedWeeks: nextStarted,
               paidWeeks: nextPaid,
               allPaid,
-              refNo: refNo || r.refNo || defaultRefNo(month, r.index),
               paidOn,
             });
           }
@@ -658,59 +669,69 @@ function PayrollPage() {
     );
   };
 
-  const printAllPayslips = async () => {
+  const rollbackPaidAll = async (keepFirstTwoWeeks: boolean) => {
+    const targets = paidRows
+      .filter((r) => r.saved)
+      .map((r) => ({
+        id: r.saved!.id,
+        startedWeeks: [...r.activeWeeks],
+        paidWeeks: keepFirstTwoWeeks ? r.activeWeeks.filter((w) => w <= 2) : [],
+      }));
+    if (targets.length === 0) return;
+    await run(
+      "rollback-all",
+      () => rollbackPayrollBatch(targets),
+      keepFirstTwoWeeks
+        ? `Rolled back ${targets.length} payroll record${targets.length === 1 ? "" : "s"} to Partial (Week 1 & 2 Paid).`
+        : `Rolled back ${targets.length} payroll record${targets.length === 1 ? "" : "s"} to Pending.`,
+    );
+    setRollbackOpen(false);
+  };
+
+  const rollbackSingleWeek = async (w: WeekNumber) => {
+    const targets = rows
+      .filter((r) => r.saved && (r.status === "paid" || r.paidWeeks.includes(w)))
+      .map((r) => ({
+        id: r.saved!.id,
+        startedWeeks: [...r.activeWeeks],
+        paidWeeks: r.paidWeeks.filter((pw) => pw !== w),
+      }));
+    if (targets.length === 0) return;
+    await run(
+      `week-rollback-${w}`,
+      () => rollbackPayrollBatch(targets),
+      `Week ${w} rolled back to Pending.`,
+    );
+  };
+
+  const rollbackEmployeeStatus = async (r: PayrollEmployeeRow, nextPaidWeeks: WeekNumber[]) => {
+    if (!r.saved) return;
+    await run(
+      `rollback-${r.rec.employee.id}`,
+      () =>
+        rollbackPayrollBatch([
+          {
+            id: r.saved!.id,
+            startedWeeks: [...r.activeWeeks],
+            paidWeeks: nextPaidWeeks,
+          },
+        ]),
+      nextPaidWeeks.length > 0
+        ? `Rolled back ${r.rec.employee.name} to Partial (Week ${nextPaidWeeks.join(" & ")} Paid).`
+        : `Rolled back ${r.rec.employee.name} to Pending.`,
+    );
+  };
+
+  const printAllPayslips = () => {
     if (!ready || rows.length === 0 || busy !== "") return;
-    setBusy("print-all");
-    try {
-      const today = todayISO();
-      const updatedSlips: SlipData[] = [];
-
-      for (const r of rows) {
-        const id = `${month}_${r.rec.employee.id}`;
-        const refNo = r.refNo || defaultRefNo(month, r.index);
-        let paidOn = r.paymentDate;
-
-        if (!r.saved) {
-          await savePayroll(toRecord(r.rec, [...WEEKS]));
-          await markPaid(id, refNo, today);
-          paidOn = today;
-        } else if (r.status !== "paid") {
-          const live = toRecord(r.rec, [...WEEKS]);
-          const changed =
-            r.saved.baseSalary !== live.baseSalary ||
-            r.saved.netSalary !== live.netSalary ||
-            r.saved.eligibleDays !== live.eligibleDays ||
-            r.saved.pf !== live.pf ||
-            r.saved.leaveDeduction !== live.leaveDeduction ||
-            r.saved.previousDeduction !== live.previousDeduction ||
-            r.saved.emergencyDeduction !== live.emergencyDeduction;
-          if (changed) {
-            await syncUnpaidPayroll(
-              live,
-              r.saved.advanceLines.map((l) => l.id),
-            );
-          }
-          await markPaid(id, refNo, today);
-          paidOn = today;
-        }
-
-        updatedSlips.push({
-          ...r.slip,
-          status: "paid",
-          paidOn: paidOn || today,
-          weekSplits: [r.weekAmounts[1], r.weekAmounts[2], r.weekAmounts[3], r.weekAmounts[4]],
-        });
-      }
-
-      setPayslipLang("bilingual");
-      setAutoPrintSlips(true);
-      setSlips(updatedSlips);
-      toast.success(`All ${updatedSlips.length} payslips marked as Paid.`);
-    } catch (err) {
-      toast.error(payrollError(err));
-    } finally {
-      setBusy("");
-    }
+    setPayslipLang("bilingual");
+    setAutoPrintSlips(true);
+    setSlips(
+      rows.map((r) => ({
+        ...r.slip,
+        weekSplits: [r.weekAmounts[1], r.weekAmounts[2], r.weekAmounts[3], r.weekAmounts[4]],
+      })),
+    );
   };
 
   const handleFetchPayroll = async () => {
@@ -723,6 +744,7 @@ function PayrollPage() {
         const live = toRecord(rec, existing.startedWeeks);
         const changed =
           existing.baseSalary !== live.baseSalary ||
+          existing.incentive !== live.incentive ||
           existing.netSalary !== live.netSalary ||
           existing.eligibleDays !== live.eligibleDays ||
           existing.pf !== live.pf ||
@@ -749,99 +771,95 @@ function PayrollPage() {
     }
   };
 
-  const exportExcel = () => {
-    const headers = [
-      "#",
-      "Employee",
-      "Role",
-      "Employee Salary",
-      "Week 1",
-      "Week 2",
-      "Week 3",
-      "Week 4",
-      "PF",
-      "Leave Deduction",
-      "Advances",
-      "Emergency Repayment",
-      "Total Net",
-      "Status",
-      "Payment Date",
-      "Ref No.",
-    ];
-    const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
-    const body = filteredRows.map((r) =>
-      [
-        r.index,
-        esc(r.rec.employee.name),
-        esc(r.rec.role),
-        r.slip.baseSalary,
-        r.weekAmounts[1] ?? "",
-        r.weekAmounts[2] ?? "",
-        r.weekAmounts[3] ?? "",
-        r.weekAmounts[4] ?? "",
-        r.slip.pf,
-        r.slip.leaveDeduction,
-        r.slip.previousDeduction,
-        r.slip.emergencyDeduction,
-        r.slip.netSalary,
-        r.status === "not_started"
-          ? "Not Started"
-          : r.status === "partial"
-            ? "Partial"
-            : r.status === "paid"
-              ? "Paid"
-              : "Pending",
-        formatPaymentDate(r.paymentDate),
-        esc(r.refNo ?? ""),
-      ].join(","),
-    );
-    // Prefix UTF-8 BOM so Excel opens Tamil/INR symbols cleanly
-    downloadFile(
-      `maayon-payroll-${month}.csv`,
-      `\uFEFF${[headers.join(","), ...body].join("\n")}`,
-      "text/csv;charset=utf-8",
-    );
-    toast.success("Payroll exported to Excel CSV.");
+  const syncWeeklyWaHandoff = () => {
+    if (!ready || emps.length === 0) return;
+    const weeksPayload: Record<number, WeeklyWaHandoffItem[]> = {};
+    for (const w of WEEKS) {
+      weeksPayload[w] = emps
+        .map((rec) => ({
+          employeeId: rec.employee.id,
+          calc: calcWeek(rec, w),
+        }))
+        .filter(({ calc }) => calc.days > 0)
+        .map(({ employeeId, calc }) => ({
+          employeeId,
+          slip: calc.slip,
+        }));
+    }
+    saveWeeklyWaHandoff(month, weeksPayload);
   };
 
-  const downloadWeekCsv = (w: WeekNumber) => {
-    const headers = ["#", "Employee", "Role", `Week ${w}`, "Status", "Payment Date", "Ref No."];
-    const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
-    const eligible = rows.filter((r) => r.weekAmounts[w] !== null);
-    const body = eligible.map((r, i) => [
-      i + 1,
-      esc(r.rec.employee.name),
-      esc(r.rec.role),
-      r.weekAmounts[w] ?? 0,
-      r.status === "paid" || r.paidWeeks.includes(w)
-        ? "Paid"
-        : r.saved
-          ? "Pending"
-          : "Not Started",
-      formatPaymentDate(r.paymentDate),
-      esc(r.refNo ?? ""),
-    ]);
-    downloadFile(
-      `maayon-payroll-${month}-week-${w}.csv`,
-      `\uFEFF${[headers.join(","), ...body].join("\n")}`,
-      "text/csv;charset=utf-8",
+  useEffect(() => {
+    if (!ready || emps.length === 0) return;
+    syncWeeklyWaHandoff();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, emps, month, att.records, adv.records, emg.advances, emg.repayments, savedMap]);
+
+  const printWeekSlips = (w: WeekNumber) => {
+    setWeek(w);
+    setAutoPrintSlips(true);
+    setWeeklySlips(
+      emps.filter((rec) => calcWeek(rec, w).days > 0).map((rec) => buildWeekly(rec, w)),
     );
-    toast.success(`Week ${w} payroll sheet downloaded.`);
   };
 
+  const weeklyWaHref = (w: number, empId?: string) =>
+    `/weekly-whatsapp?month=${encodeURIComponent(month)}&week=${w}&lang=${lang}${
+      empId ? `&emp=${encodeURIComponent(empId)}` : ""
+    }`;
+
+  const paidRows = useMemo(
+    () => rows.filter((r) => r.saved && (r.status === "paid" || r.saved.status === "paid")),
+    [rows],
+  );
   const total = rows.reduce((t, r) => t + r.slip.netSalary, 0);
-  const weekTotal = round2(emps.reduce((t, rec) => t + calcWeek(rec, week).total, 0));
-  const wr = weekRange(week, dim);
+  const wr = weekRange(week, dim, month);
+  const wrDays = Math.max(1, wr.to - wr.from + 1);
   const pad2 = (n: number) => String(n).padStart(2, "0");
-  const anyUnsaved = emps.some((rec) => !savedMap.has(rec.employee.id));
-  const anySaved = emps.some((rec) => savedMap.has(rec.employee.id));
 
   const waRows = useMemo(
-    () =>
-      waTargetId
-        ? rows.filter((r) => r.rec.employee.id === waTargetId)
-        : filteredRows,
+    () => (waTargetId ? rows.filter((r) => r.rec.employee.id === waTargetId) : filteredRows),
     [waTargetId, rows, filteredRows],
+  );
+
+  const weeklyTableRows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return rows
+      .map((r) => {
+        const cumulativeTotal = round2(
+          (r.weekAmounts[1] ?? 0) +
+            (r.weekAmounts[2] ?? 0) +
+            (r.weekAmounts[3] ?? 0) +
+            (r.weekAmounts[4] ?? 0),
+        );
+        return { row: r, cumulativeTotal };
+      })
+      .filter(({ row: r }) => {
+        if (!q) return true;
+        return matchesName(r.rec.employee.name, search) || r.rec.role.toLowerCase().includes(q);
+      });
+  }, [rows, search]);
+
+  const weeklyHasSendable = useMemo(
+    () => rows.some((r) => calcWeek(r.rec, week).days > 0),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [rows, week, month, att.records, adv.records, emg.advances, emg.repayments],
+  );
+
+  const weeklyTotals = useMemo(
+    () =>
+      weeklyTableRows.reduce(
+        (acc, { row: r, cumulativeTotal }) => ({
+          actualSalary: round2(acc.actualSalary + r.slip.netSalary),
+          w1: round2(acc.w1 + (r.weekAmounts[1] ?? 0)),
+          w2: round2(acc.w2 + (r.weekAmounts[2] ?? 0)),
+          w3: round2(acc.w3 + (r.weekAmounts[3] ?? 0)),
+          w4: round2(acc.w4 + (r.weekAmounts[4] ?? 0)),
+          cumulative: round2(acc.cumulative + cumulativeTotal),
+        }),
+        { actualSalary: 0, w1: 0, w2: 0, w3: 0, w4: 0, cumulative: 0 },
+      ),
+    [weeklyTableRows],
   );
 
   return (
@@ -853,62 +871,10 @@ function PayrollPage() {
             ? `${fmtMonth(month)} · Total payable ${inr(round2(total))}`
             : "Cumulative weekly deductions & advance slips."
         }
-        action={
-          mode === "monthly" && emps.length > 0 ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                className="h-10 bg-primary text-primary-foreground hover:bg-primary/90"
-                disabled={!ready || busy !== ""}
-                onClick={() => void printAllPayslips()}
-              >
-                <Printer className="size-4" />
-                {busy === "print-all" ? "Preparing…" : "Print All Payslips"}
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                className="h-10"
-                disabled={!ready || busy !== ""}
-                onClick={() => {
-                  setPayslipLang("bilingual");
-                  setAutoPrintSlips(false);
-                  setSlips(
-                    rows.map((r) => ({
-                      ...r.slip,
-                      weekSplits: [r.weekAmounts[1], r.weekAmounts[2], r.weekAmounts[3], r.weekAmounts[4]],
-                    })),
-                  );
-                }}
-              >
-                <Printer className="size-4" />
-                Preview Payslips
-              </Button>
-              {anySaved && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="h-10"
-                  disabled={!ready || busy !== ""}
-                  onClick={backupNow}
-                >
-                  <CloudUpload className="size-4" />
-                  {busy === "drive" ? "Backing up…" : "Drive Backup"}
-                </Button>
-              )}
-            </div>
-          ) : undefined
-        }
       />
 
-      {error && (
-        <div className="mb-4 rounded-lg bg-danger-soft p-3 text-sm text-destructive">
-          {error}
-        </div>
-      )}
-
-      {/* Top filter & mode bar */}
-      <div className="mb-5 flex flex-wrap items-center gap-2">
+      {/* Top filter & mode bar: Month + Monthly Payroll / Weekly Deductions */}
+      <div className="mb-3 flex flex-wrap items-center gap-2">
         <Input
           type="month"
           value={month}
@@ -916,7 +882,6 @@ function PayrollPage() {
           onChange={(e) => {
             if (e.target.value) {
               setMonth(e.target.value);
-              setSelectedWeek(null);
             }
           }}
           className="h-10 w-auto bg-card"
@@ -944,51 +909,116 @@ function PayrollPage() {
             </button>
           ))}
         </div>
+      </div>
+
+      {/* Small bar: Print / Preview / Rollback (or Week Dropdown + WhatsApp) + English | தமிழ் at end */}
+      <div className="mb-5 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card/70 px-3 py-2">
+        {mode === "monthly" && emps.length > 0 && (
+          <>
+            <Button
+              type="button"
+              size="sm"
+              className="h-9 bg-primary text-xs font-medium text-primary-foreground hover:bg-primary/90"
+              disabled={!ready || busy !== ""}
+              onClick={printAllPayslips}
+            >
+              <Printer className="size-4" />
+              Print All Payslips
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-9 text-xs font-medium"
+              disabled={!ready || busy !== ""}
+              onClick={() => {
+                setPayslipLang("bilingual");
+                setAutoPrintSlips(false);
+                setSlips(
+                  rows.map((r) => ({
+                    ...r.slip,
+                    weekSplits: [
+                      r.weekAmounts[1],
+                      r.weekAmounts[2],
+                      r.weekAmounts[3],
+                      r.weekAmounts[4],
+                    ],
+                  })),
+                );
+              }}
+            >
+              <Printer className="size-4" />
+              Preview Payslips
+            </Button>
+            {paidRows.length > 0 && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-9 border-amber-300 text-xs font-medium text-amber-800 hover:bg-amber-50"
+                disabled={!ready || busy !== ""}
+                onClick={() => setRollbackOpen(true)}
+              >
+                <RotateCcw className="size-4" />
+                Rollback Paid ({paidRows.length})
+              </Button>
+            )}
+          </>
+        )}
 
         {mode === "weekly" && (
-          <div
-            className="flex h-10 overflow-hidden rounded-lg border border-border bg-card"
-            role="group"
-            aria-label="Week"
-          >
-            {WEEKS.map((w) => (
-              <button
-                key={w}
-                type="button"
-                onClick={() => setWeek(w)}
-                className={cn(
-                  "px-3 text-xs font-semibold transition-colors cursor-pointer",
-                  week === w
-                    ? "bg-primary text-primary-foreground"
-                    : "text-muted-foreground hover:bg-muted/60",
-                )}
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={week}
+              onChange={(e) => setWeek(Number(e.target.value))}
+              aria-label="Select week"
+              className="h-9 rounded-lg border border-input bg-card px-3 text-xs font-semibold text-foreground"
+            >
+              {WEEKS.map((w) => {
+                const r = weekRange(w, dim, month);
+                const d = Math.max(1, r.to - r.from + 1);
+                const fStr = fmtDate(`${month}-${pad2(r.from)}`).replace(/\s+\d{4}$/, "");
+                const tStr = fmtDate(`${month}-${pad2(r.to)}`).replace(/\s+\d{4}$/, "");
+                return (
+                  <option key={w} value={w}>
+                    Week {w} · {fStr} – {tStr} ({d} {d === 1 ? "day" : "days"})
+                  </option>
+                );
+              })}
+            </select>
+
+            {ready && weeklyHasSendable ? (
+              <Button
+                asChild
+                size="sm"
+                className="h-9 bg-emerald-700 text-xs font-medium text-white hover:bg-emerald-800"
               >
-                Week {w}
-              </button>
-            ))}
+                <a
+                  href={weeklyWaHref(week)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => syncWeeklyWaHandoff()}
+                >
+                  <MessageCircle className="size-4" />
+                  WhatsApp
+                </a>
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                size="sm"
+                disabled
+                className="h-9 bg-emerald-700 text-xs font-medium text-white"
+              >
+                <MessageCircle className="size-4" />
+                WhatsApp
+              </Button>
+            )}
           </div>
         )}
 
-        {mode === "weekly" && (
-          <Button
-            variant="outline"
-            className="h-10"
-            disabled={!ready || emps.length === 0}
-            onClick={() =>
-              setWeeklySlips(
-                emps
-                  .filter((rec) => calcWeek(rec, week).days > 0)
-                  .map((rec) => buildWeekly(rec, week)),
-              )
-            }
-          >
-            <Printer className="size-4" />
-            Print Week {week}
-          </Button>
-        )}
-
         <div
-          className="ml-auto flex h-10 overflow-hidden rounded-lg border border-border bg-card"
+          className="ml-auto flex h-9 overflow-hidden rounded-lg border border-border bg-card"
           role="group"
           aria-label="Payslip language"
         >
@@ -1011,42 +1041,41 @@ function PayrollPage() {
       </div>
 
       {/* ================================================================ */}
-      {/* MONTHLY PAYROLL VIEW (4-Week Cards + Details Table + Bottom Row) */}
+      {/* MONTHLY PAYROLL VIEW (Monthly Details Table Only)                */}
       {/* ================================================================ */}
       {mode === "monthly" && (
         <>
-          <PayrollWeekCards
-            summaries={weekSummaries}
-            monthLabel={fmtMonth(month)}
-            busy={busy}
-            ready={ready}
-            hasEmployees={emps.length > 0}
-            selectedWeek={selectedWeek}
-            onStartWeek={startWeek}
-            onMarkWeekPaid={(w) => setPaymentPrompt({ kind: "week-pay", week: w })}
-            onViewWeek={(w) => setSelectedWeek((prev) => (prev === w ? null : w))}
-            onDownloadWeek={downloadWeekCsv}
-          />
-
           {/* Employee Payroll Details Table Card */}
           <section className="rounded-xl border border-border bg-card shadow-card">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4">
               <div className="flex flex-wrap items-center gap-2.5">
                 <Users className="size-5 text-primary" />
                 <h2 className="text-lg font-bold text-primary">Employee Payroll Details</h2>
-                {selectedWeek !== null && (
-                  <button
-                    type="button"
-                    onClick={() => setSelectedWeek(null)}
-                    className="rounded-md bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary hover:bg-primary/15 cursor-pointer"
-                  >
-                    Week {selectedWeek} Focus ×
-                  </button>
-                )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-                <div className="relative flex-1 sm:w-56">
+              <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-9 text-xs font-medium"
+                  disabled={!ready || busy !== "" || emps.length === 0}
+                  onClick={() => void handleFetchPayroll()}
+                >
+                  <RefreshCw className={cn("size-3.5", busy === "fetch" && "animate-spin")} />
+                  {busy === "fetch" ? "Fetching…" : "Fetch Payroll"}
+                </Button>
+
+                <Button
+                  type="button"
+                  className="h-9 bg-primary text-xs font-medium text-primary-foreground hover:bg-primary/90"
+                  disabled={!ready || busy !== "" || emps.length === 0}
+                  onClick={() => void saveAll()}
+                >
+                  <Save className="size-3.5" />
+                  {busy === "all" ? "Saving…" : "Save & Backup"}
+                </Button>
+
+                <div className="relative flex-1 sm:w-56 sm:flex-none">
                   <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
                   <Input
                     type="search"
@@ -1101,7 +1130,6 @@ function PayrollPage() {
                   onClick={() => {
                     setSearch("");
                     setStatusFilter("all");
-                    setSelectedWeek(null);
                   }}
                 >
                   Reset Filters
@@ -1120,17 +1148,9 @@ function PayrollPage() {
                     <TableHead className="text-right text-xs font-semibold text-primary-foreground whitespace-nowrap">
                       Salary
                     </TableHead>
-                    {WEEKS.map((w) => (
-                      <TableHead
-                        key={w}
-                        className={cn(
-                          "text-right text-xs font-semibold text-primary-foreground whitespace-nowrap",
-                          selectedWeek === w && "bg-white/10",
-                        )}
-                      >
-                        Week {w}
-                      </TableHead>
-                    ))}
+                    <TableHead className="text-right text-xs font-semibold text-primary-foreground whitespace-nowrap">
+                      Incentives
+                    </TableHead>
                     <TableHead className="text-right text-xs font-semibold text-primary-foreground whitespace-nowrap">
                       Total
                     </TableHead>
@@ -1139,9 +1159,6 @@ function PayrollPage() {
                     </TableHead>
                     <TableHead className="text-xs font-semibold text-primary-foreground whitespace-nowrap">
                       Payment Date
-                    </TableHead>
-                    <TableHead className="text-xs font-semibold text-primary-foreground whitespace-nowrap">
-                      Ref No.
                     </TableHead>
                     <TableHead className="text-right text-xs font-semibold text-primary-foreground">
                       Actions
@@ -1160,6 +1177,13 @@ function PayrollPage() {
                         r.slip.emergencyDeduction +
                         r.slip.carryIn,
                     );
+                    const incentiveAmt = r.slip.incentive ?? 0;
+                    const draftIncVal =
+                      incentiveDrafts[e.id] !== undefined
+                        ? incentiveDrafts[e.id]
+                        : incentiveAmt > 0
+                          ? String(incentiveAmt)
+                          : "";
                     const proRated = r.slip.eligibleDays !== r.slip.monthDays;
 
                     return (
@@ -1176,42 +1200,54 @@ function PayrollPage() {
                         <TableCell className="text-right text-sm font-medium tabular-nums text-foreground whitespace-nowrap">
                           {inr(r.slip.baseSalary)}
                         </TableCell>
-                        {WEEKS.map((w) => {
-                          const amt = r.weekAmounts[w];
-                          const weekIsPaid = r.status === "paid" || r.paidWeeks.includes(w);
-                          return (
-                            <TableCell
-                              key={w}
+                        <TableCell className="text-right whitespace-nowrap">
+                          <div className="relative ml-auto w-24">
+                            <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
+                              ₹
+                            </span>
+                            <Input
+                              type="number"
+                              min={0}
+                              step="any"
+                              value={draftIncVal}
+                              disabled={isBusy}
+                              placeholder="0"
+                              aria-label={`Incentive for ${e.name}`}
+                              onChange={(ev) =>
+                                setIncentiveDrafts((prev) => ({
+                                  ...prev,
+                                  [e.id]: ev.target.value,
+                                }))
+                              }
+                              onBlur={(ev) =>
+                                void commitIncentive(r.rec, Number(ev.target.value) || 0)
+                              }
+                              onKeyDown={(ev) => {
+                                if (ev.key === "Enter") {
+                                  ev.currentTarget.blur();
+                                }
+                              }}
                               className={cn(
-                                "text-right text-sm tabular-nums whitespace-nowrap",
-                                selectedWeek === w && "bg-primary/5 font-semibold",
-                                amt === null ? "text-muted-foreground" : "text-foreground",
+                                "h-8 bg-background pl-5 pr-2 text-right text-xs font-medium tabular-nums",
+                                incentiveAmt > 0 && "border-emerald-300 text-emerald-700",
                               )}
-                            >
-                              {amt === null ? (
-                                "—"
-                              ) : (
-                                <span className="inline-flex items-center justify-end gap-1">
-                                  {r.status === "partial" && weekIsPaid && (
-                                    <span
-                                      className="size-1.5 rounded-full bg-emerald-600"
-                                      title={`Week ${w} paid`}
-                                    />
-                                  )}
-                                  {inr(amt)}
-                                </span>
-                              )}
-                            </TableCell>
-                          );
-                        })}
+                            />
+                          </div>
+                        </TableCell>
                         <TableCell className="text-right tabular-nums whitespace-nowrap">
                           <div className="text-sm font-bold text-foreground">
                             {inr(r.slip.netSalary)}
                           </div>
-                          {(totalDed > 0 || proRated) && (
+                          {(totalDed > 0 || proRated || incentiveAmt > 0) && (
                             <div className="text-[10px] font-medium text-muted-foreground">
                               {proRated ? `${r.slip.eligibleDays}/${r.slip.monthDays}d` : ""}
-                              {proRated && totalDed > 0 ? " · " : ""}
+                              {proRated && (incentiveAmt > 0 || totalDed > 0) ? " · " : ""}
+                              {incentiveAmt > 0 ? (
+                                <span className="text-emerald-700">+{inr(incentiveAmt)}</span>
+                              ) : (
+                                ""
+                              )}
+                              {incentiveAmt > 0 && totalDed > 0 ? " · " : ""}
                               {totalDed > 0 ? `−${inr(totalDed)}` : ""}
                             </div>
                           )}
@@ -1221,9 +1257,6 @@ function PayrollPage() {
                         </TableCell>
                         <TableCell className="text-xs tabular-nums text-muted-foreground whitespace-nowrap">
                           {formatPaymentDate(r.paymentDate)}
-                        </TableCell>
-                        <TableCell className="font-mono text-xs text-muted-foreground whitespace-nowrap">
-                          {r.refNo || "—"}
                         </TableCell>
                         <TableCell className="text-right">
                           <div className="inline-flex items-center justify-end gap-1">
@@ -1286,7 +1319,30 @@ function PayrollPage() {
                                       setPaymentPrompt({ kind: "employee-edit", row: r })
                                     }
                                   >
-                                    Edit Ref No. & Date
+                                    Edit Payment Date
+                                  </DropdownMenuItem>
+                                )}
+                                {sp && r.status === "paid" && r.activeWeeks.some((w) => w <= 2) && (
+                                  <DropdownMenuItem
+                                    disabled={isBusy}
+                                    onClick={() =>
+                                      void rollbackEmployeeStatus(
+                                        r,
+                                        r.activeWeeks.filter((w) => w <= 2),
+                                      )
+                                    }
+                                  >
+                                    <RotateCcw className="text-amber-600" />
+                                    Rollback to Partial (W1–W2)
+                                  </DropdownMenuItem>
+                                )}
+                                {sp && (r.status === "paid" || r.status === "partial") && (
+                                  <DropdownMenuItem
+                                    disabled={isBusy}
+                                    onClick={() => void rollbackEmployeeStatus(r, [])}
+                                  >
+                                    <RotateCcw />
+                                    Rollback to Pending
                                   </DropdownMenuItem>
                                 )}
                                 <DropdownMenuItem
@@ -1321,127 +1377,198 @@ function PayrollPage() {
               </Table>
             )}
           </section>
-
-          <PayrollBottomRow
-            summaries={weekSummaries}
-            busy={busy}
-            ready={ready}
-            hasEmployees={emps.length > 0}
-            anyUnsaved={anyUnsaved}
-            message={waMessage}
-            onMessageChange={(val) => {
-              setWaMessage(val);
-              setWaCustomized(true);
-            }}
-            includeDetails={includeDetails}
-            onIncludeDetailsChange={setIncludeDetails}
-            onFetchPayroll={handleFetchPayroll}
-            onSaveRecords={saveAll}
-            onOpenWhatsApp={() => {
-              setWaTargetId(null);
-              setWaOpen(true);
-            }}
-            onExportExcel={exportExcel}
-          />
         </>
       )}
 
       {/* ================================================================ */}
-      {/* WEEKLY DEDUCTIONS VIEW (preserved cumulative deduction slips)    */}
+      {/* WEEKLY DEDUCTIONS VIEW (4 Saturday Weekly Cards + Monthly-style Table) */}
       {/* ================================================================ */}
       {mode === "weekly" && ready && emps.length > 0 && (
         <>
-          <Panel className="mb-4">
-            <Row
-              label={`Total · Week ${week} · ${fmtMonth(month)}`}
-              value={inr(weekTotal)}
-              strong
-            />
-            <div className="mt-1 text-xs text-muted-foreground">
-              {fmtDate(`${month}-01`)} – {fmtDate(`${month}-${pad2(wr.to)}`)}
-              {week === 1 ? "" : ` · Weeks 1 to ${week} added together`}
+          <PayrollWeekCards
+            summaries={weekSummaries}
+            month={month}
+            monthLabel={fmtMonth(month)}
+            busy={busy}
+            ready={ready}
+            hasEmployees={emps.length > 0}
+            selectedWeek={week as WeekNumber}
+            onStartWeek={startWeek}
+            onMarkWeekPaid={(w) => setPaymentPrompt({ kind: "week-pay", week: w })}
+            onRollbackWeek={(w) => void rollbackSingleWeek(w)}
+            onSelectWeek={(w) => setWeek(w)}
+            onPrintWeek={printWeekSlips}
+            onWhatsAppWeek={() => syncWeeklyWaHandoff()}
+            whatsAppHrefFor={(w) => weeklyWaHref(w)}
+          />
+
+          <section className="rounded-xl border border-border bg-card shadow-card">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Users className="size-5 text-primary" />
+                  <h2 className="text-lg font-bold text-primary">
+                    Weekly Deductions · Week {week}
+                  </h2>
+                  <span className="inline-flex items-center rounded-md border border-amber-300 bg-amber-100/90 px-2.5 py-0.5 text-xs font-bold text-amber-950 tabular-nums">
+                    {fmtDate(`${month}-${pad2(wr.from)}`)} – {fmtDate(`${month}-${pad2(wr.to)}`)} (
+                    {wrDays} {wrDays === 1 ? "day" : "days"})
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-muted-foreground tabular-nums">
+                  Deductions counted {fmtDate(`${month}-01`)} – {fmtDate(`${month}-${pad2(wr.to)}`)}{" "}
+                  · 4-Week Cumulative {inr(weeklyTotals.cumulative)} = Actual Salary{" "}
+                  {inr(weeklyTotals.actualSalary)}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+                <div className="relative flex-1 sm:w-56 sm:flex-none">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    type="search"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Search employee…"
+                    className="h-9 bg-background pl-9 text-sm"
+                    aria-label="Search employee"
+                  />
+                </div>
+              </div>
             </div>
-          </Panel>
 
-          <div className="grid gap-3 md:grid-cols-2">
-            {emps.map((rec) => {
-              const c = calcWeek(rec, week);
-              const off = c.days === 0;
-              return (
-                <Panel
-                  key={rec.employee.id}
-                  title={rec.employee.name}
-                  action={
-                    <Pill tone={off ? "muted" : "ok"}>
-                      {off ? "Not employed" : `Week ${week}`}
-                    </Pill>
-                  }
+            {weeklyTableRows.length === 0 ? (
+              <div className="p-8 text-center">
+                <p className="font-semibold text-foreground">No matching employees</p>
+                <p className="mt-1 text-sm text-muted-foreground">Try clearing your search text.</p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="mt-3"
+                  onClick={() => setSearch("")}
                 >
-                  {rec.role && (
-                    <div className="-mt-1 mb-2 text-xs text-muted-foreground">{rec.role}</div>
-                  )}
+                  Clear Search
+                </Button>
+              </div>
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow className="border-b-0 bg-primary hover:bg-primary">
+                    <TableHead className="w-12 text-center text-xs font-semibold text-primary-foreground">
+                      #
+                    </TableHead>
+                    <TableHead className="min-w-[160px] text-xs font-semibold text-primary-foreground">
+                      Employee
+                    </TableHead>
+                    <TableHead className="text-right text-xs font-semibold text-primary-foreground whitespace-nowrap">
+                      Actual Salary
+                    </TableHead>
+                    {WEEKS.map((w) => {
+                      const r = weekRange(w, dim, month);
+                      const d = Math.max(1, r.to - r.from + 1);
+                      const fStr = fmtDate(`${month}-${pad2(r.from)}`).replace(/\s+\d{4}$/, "");
+                      const tStr = fmtDate(`${month}-${pad2(r.to)}`).replace(/\s+\d{4}$/, "");
+                      return (
+                        <TableHead
+                          key={w}
+                          className={cn(
+                            "py-2 text-right text-xs font-semibold text-primary-foreground whitespace-nowrap",
+                            week === w && "bg-white/15",
+                          )}
+                        >
+                          <div>Week {w}</div>
+                          <div className="mt-0.5 text-[10px] font-bold text-amber-200 tabular-nums">
+                            {fStr} – {tStr} ({d} {d === 1 ? "day" : "days"})
+                          </div>
+                        </TableHead>
+                      );
+                    })}
+                    <TableHead className="text-right text-xs font-semibold text-primary-foreground whitespace-nowrap">
+                      4-Week Total
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {weeklyTableRows.map(({ row: r, cumulativeTotal }) => {
+                    const e = r.rec.employee;
 
-                  {off ? (
-                    <p className="text-sm text-muted-foreground">
-                      Not employed during this week.
-                    </p>
-                  ) : (
-                    <>
-                      <Row label="PF" value={`− ${inr(c.pf)}`} />
-                      <Row
-                        label={`Leave (${c.fullLeave} full, ${c.halfLeave} half)`}
-                        value={`− ${inr(c.leaveDeduction)}`}
-                      />
-                      {c.leaveLines.length > 0 && (
-                        <Detail>
-                          {c.leaveLines
-                            .map(
-                              (l) =>
-                                `${fmtDate(l.date)} (${l.kind === "full" ? "Full" : "Half"})`,
-                            )
-                            .join(" · ")}
-                        </Detail>
-                      )}
-
-                      <Row label="Amount received" value={`− ${inr(c.gotTotal)}`} />
-                      {c.gotLines.map((l) => (
-                        <Detail key={l.id}>
-                          {fmtDate(l.date)}
-                          {l.note ? ` · ${l.note}` : ""} — {inr(l.amount)}
-                        </Detail>
-                      ))}
-
-                      <Row
-                        label="Emergency repayment"
-                        value={`− ${inr(c.emergencyDeduction)}`}
-                      />
-                      {c.emergencyLines.map((l) => (
-                        <Detail key={l.advanceId}>
-                          {l.paused ? "Paused this month · " : `${inr(l.amount)} · `}
-                          of {inr(l.total)} given {fmtDate(l.givenOn)} · balance after{" "}
-                          {inr(l.balanceAfter)}
-                        </Detail>
-                      ))}
-
-                      <Row label="Total" value={`− ${inr(c.total)}`} strong />
-                    </>
-                  )}
-
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <Button
-                      variant="outline"
-                      className="h-11"
-                      disabled={off}
-                      onClick={() => setWeeklySlips([buildWeekly(rec, week)])}
-                    >
-                      <Printer />
-                      Payslip
-                    </Button>
-                  </div>
-                </Panel>
-              );
-            })}
-          </div>
+                    return (
+                      <TableRow key={e.id} className="h-12">
+                        <TableCell className="text-center text-xs font-medium text-muted-foreground tabular-nums">
+                          {r.index}
+                        </TableCell>
+                        <TableCell>
+                          <div className="font-semibold text-foreground">{e.name}</div>
+                          {r.rec.role && (
+                            <div className="text-[11px] text-muted-foreground">{r.rec.role}</div>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-right text-sm font-semibold tabular-nums text-foreground whitespace-nowrap">
+                          {inr(r.slip.netSalary)}
+                        </TableCell>
+                        {WEEKS.map((w) => {
+                          const amt = r.weekAmounts[w];
+                          const isWPaid = r.status === "paid" || r.paidWeeks.includes(w);
+                          return (
+                            <TableCell
+                              key={w}
+                              className={cn(
+                                "text-right text-sm tabular-nums whitespace-nowrap",
+                                week === w && "bg-primary/5 font-semibold",
+                                amt === null ? "text-muted-foreground" : "text-foreground",
+                              )}
+                            >
+                              {amt === null ? (
+                                "—"
+                              ) : (
+                                <span className="inline-flex items-center justify-end gap-1">
+                                  {isWPaid && (
+                                    <span
+                                      className="size-1.5 rounded-full bg-emerald-600"
+                                      title={`Week ${w} paid`}
+                                    />
+                                  )}
+                                  {inr(amt)}
+                                </span>
+                              )}
+                            </TableCell>
+                          );
+                        })}
+                        <TableCell className="text-right text-sm font-bold tabular-nums text-foreground whitespace-nowrap">
+                          {inr(cumulativeTotal)}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                  <TableRow className="bg-muted/40 font-semibold hover:bg-muted/40">
+                    <TableCell />
+                    <TableCell className="text-xs uppercase tracking-wide text-muted-foreground">
+                      Total ({weeklyTableRows.length})
+                    </TableCell>
+                    <TableCell className="text-right text-sm font-bold tabular-nums whitespace-nowrap">
+                      {inr(weeklyTotals.actualSalary)}
+                    </TableCell>
+                    <TableCell className="text-right text-sm tabular-nums whitespace-nowrap">
+                      {inr(weeklyTotals.w1)}
+                    </TableCell>
+                    <TableCell className="text-right text-sm tabular-nums whitespace-nowrap">
+                      {inr(weeklyTotals.w2)}
+                    </TableCell>
+                    <TableCell className="text-right text-sm tabular-nums whitespace-nowrap">
+                      {inr(weeklyTotals.w3)}
+                    </TableCell>
+                    <TableCell className="text-right text-sm tabular-nums whitespace-nowrap">
+                      {inr(weeklyTotals.w4)}
+                    </TableCell>
+                    <TableCell className="text-right text-sm font-bold text-primary tabular-nums whitespace-nowrap">
+                      {inr(weeklyTotals.cumulative)}
+                    </TableCell>
+                  </TableRow>
+                </TableBody>
+              </Table>
+            )}
+          </section>
         </>
       )}
 
@@ -1453,9 +1580,7 @@ function PayrollPage() {
         />
       )}
 
-      {mode === "weekly" && !ready && (
-        <p className="text-muted-foreground">Loading…</p>
-      )}
+      {mode === "weekly" && !ready && <p className="text-muted-foreground">Loading…</p>}
 
       {/* Dialogs & Printable Payslip Modal */}
       <EmployeePayrollDialog
@@ -1464,8 +1589,9 @@ function PayrollPage() {
         busy={busy !== ""}
         onClose={() => setDetailEmpId(null)}
         onSave={(r) => void saveOne(r)}
+        onSaveIncentive={(r, amt) => void commitIncentive(r.rec, amt)}
         onMarkPaidClick={(r) => setPaymentPrompt({ kind: "employee-pay", row: r })}
-        onEditRefClick={(r) => setPaymentPrompt({ kind: "employee-edit", row: r })}
+        onEditDateClick={(r) => setPaymentPrompt({ kind: "employee-edit", row: r })}
         onPrintPayslip={(r) => {
           setPayslipLang("bilingual");
           setAutoPrintSlips(false);
@@ -1489,12 +1615,22 @@ function PayrollPage() {
         onConfirm={(data) => void handleConfirmPayment(data)}
       />
 
+      <RollbackPaidDialog
+        open={rollbackOpen}
+        paidCount={paidRows.length}
+        month={month}
+        busy={busy === "rollback-all"}
+        onClose={() => setRollbackOpen(false)}
+        onRollbackToFirstTwoWeeks={() => void rollbackPaidAll(true)}
+        onRollbackToPending={() => void rollbackPaidAll(false)}
+      />
+
       <WhatsAppQueueDialog
         open={waOpen}
         rows={waRows}
         month={month}
-        template={waMessage}
-        includeDetails={includeDetails}
+        template={defaultTemplate(month)}
+        includeDetails={true}
         onClose={() => {
           setWaOpen(false);
           setWaTargetId(null);

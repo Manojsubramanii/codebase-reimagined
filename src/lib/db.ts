@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { DB, Role } from "./types";
+import { clearWeeklyWaHandoff } from "./weeklyWaHandoff";
 
 /**
  * Local data layer (no cloud). All reads/writes go through this module so it
@@ -49,7 +50,12 @@ export function mutate(fn: (draft: DB) => void, audit?: { action: string; detail
   const next: DB = structuredClone(load());
   fn(next);
   if (audit) {
-    next.auditLogs.unshift({ id: uid(), userId: getSession(), createdAt: new Date().toISOString(), ...audit });
+    next.auditLogs.unshift({
+      id: uid(),
+      userId: getSession(),
+      createdAt: new Date().toISOString(),
+      ...audit,
+    });
     next.auditLogs = next.auditLogs.slice(0, 500);
   }
   try {
@@ -83,8 +89,13 @@ export const uid = (): string => {
 
 // ---------- Auth ----------
 async function hash(password: string, salt: string) {
-  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(salt + ":" + password));
-  return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+  const buf = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(salt + ":" + password),
+  );
+  return Array.from(new Uint8Array(buf))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
 }
 
 function readRawSession(): { id: string | null; storage: Storage | null } {
@@ -146,7 +157,14 @@ export async function createOwner(name: string, email: string, password: string)
   const passwordHash = await hash(password, salt);
   mutate(
     (d) => {
-      d.users.push({ id, name, email: email.toLowerCase(), passwordHash, salt, createdAt: new Date().toISOString() });
+      d.users.push({
+        id,
+        name,
+        email: email.toLowerCase(),
+        passwordHash,
+        salt,
+        createdAt: new Date().toISOString(),
+      });
       d.userRoles.push({ id: uid(), userId: id, role: "owner" });
     },
     { action: "Owner account created", detail: name },
@@ -157,7 +175,8 @@ export async function createOwner(name: string, email: string, password: string)
 
 export async function signIn(email: string, password: string) {
   const u = load().users.find((x) => x.email === email.toLowerCase());
-  if (!u || (await hash(password, u.salt)) !== u.passwordHash) throw new Error("Wrong email or password.");
+  if (!u || (await hash(password, u.salt)) !== u.passwordHash)
+    throw new Error("Wrong email or password.");
   localStorage.setItem(SESSION_KEY, u.id);
   localStorage.setItem(SESSION_EXPIRES_KEY, String(Date.now() + SESSION_TIMEOUT_MS));
   listeners.forEach((l) => l());
@@ -168,6 +187,7 @@ export function signOut() {
   localStorage.removeItem(SESSION_EXPIRES_KEY);
   sessionStorage.removeItem(SESSION_KEY);
   sessionStorage.removeItem(SESSION_EXPIRES_KEY);
+  clearWeeklyWaHandoff();
   listeners.forEach((l) => l());
 }
 
@@ -223,6 +243,12 @@ export function startSession(
 export const exportDB = () => JSON.stringify(load(), null, 2);
 export function importDB(json: string) {
   const data = JSON.parse(json);
-  if (!data || !Array.isArray(data.users) || !Array.isArray(data.employees)) throw new Error("This is not a Maayon backup file.");
-  mutate((d) => { Object.assign(d, empty(), data); }, { action: "Backup restored", detail: "Data replaced from file" });
+  if (!data || !Array.isArray(data.users) || !Array.isArray(data.employees))
+    throw new Error("This is not a Maayon backup file.");
+  mutate(
+    (d) => {
+      Object.assign(d, empty(), data);
+    },
+    { action: "Backup restored", detail: "Data replaced from file" },
+  );
 }

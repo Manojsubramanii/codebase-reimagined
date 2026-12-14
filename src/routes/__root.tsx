@@ -86,7 +86,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "Maayon HR" },
-      { name: "description", content: "Maayon HR management for employees, attendance and payroll." },
+      {
+        name: "description",
+        content: "Maayon HR management for employees, attendance and payroll.",
+      },
       { name: "theme-color", content: "#510A06" },
     ],
     links: [
@@ -96,7 +99,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
-      { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Arima:wght@400;700&family=El+Messiri:wght@400;700&family=Manrope:wght@400;700&family=Noto+Serif+Tamil:wght@400;700&display=swap" },
+      {
+        rel: "stylesheet",
+        href: "https://fonts.googleapis.com/css2?family=Arima:wght@400;700&family=El+Messiri:wght@400;700&family=Manrope:wght@400;700&family=Noto+Serif+Tamil:wght@400;700&display=swap",
+      },
       { rel: "icon", href: "/favicon.png", type: "image/png" },
     ],
   }),
@@ -149,12 +155,7 @@ function RootComponent() {
       }
     };
 
-    const events: (keyof WindowEventMap)[] = [
-      "pointerdown",
-      "keydown",
-      "touchstart",
-      "scroll",
-    ];
+    const events: (keyof WindowEventMap)[] = ["pointerdown", "keydown", "touchstart", "scroll"];
     events.forEach((ev) => window.addEventListener(ev, handleActivity, { passive: true }));
     const timer = window.setInterval(() => {
       if (isSessionExpired()) expireSession();

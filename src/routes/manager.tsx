@@ -35,11 +35,13 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { computeWeeklyWage, countWeekLeaves, saturdayWeekRange } from "@/lib/calc";
 import { currentUser, signOut } from "@/lib/db";
 import { matchesName } from "@/lib/tamilSearch";
 import { fieldsFor, type SalarySettings } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { logoutUser } from "@/services/authService";
+import { useAttendance } from "@/services/attendanceService";
 import { useEmployees } from "@/services/employeeService";
 import { addAdvance, AdvanceLimitError } from "@/services/advanceService";
 import {
@@ -143,7 +145,7 @@ const en = {
   dailyWages: "Daily wages",
   weeklyWages: "Weekly wages",
   today: "Today",
-  thisWeek: (label: string) => `This week: ${label}`,
+  thisWeek: (label: string, payday: string) => `Week: ${label} · Payday: ${payday}`,
   paid: "Paid",
   pending: "Pending",
   pay: "Pay",
@@ -161,6 +163,13 @@ const en = {
   undoToast: (name: string) => `${name}: payment mark removed.`,
   payFailed: "The payment was not saved. Please try again.",
   saving: "Saving...",
+  noLeavesWeek: "No leaves this week",
+  leaveBreakdown: (base: string, ded: string, net: string, full: number, half: number) => {
+    const parts: string[] = [];
+    if (full > 0) parts.push(`${full} full leave${full === 1 ? "" : "s"}`);
+    if (half > 0) parts.push(`${half} half day${half === 1 ? "" : "s"}`);
+    return `Weekly ${base} − ${ded} (${parts.join(", ")}) = ${net}`;
+  },
 
   // advances tab
   newAdvance: "New advance",
@@ -239,7 +248,7 @@ const ta: Dict = {
   dailyWages: "தினசரி ஊதியம்",
   weeklyWages: "வாராந்திர ஊதியம்",
   today: "இன்று",
-  thisWeek: (label: string) => `இந்த வாரம்: ${label}`,
+  thisWeek: (label: string, payday: string) => `வாரம்: ${label} · சம்பள நாள்: ${payday}`,
   paid: "வழங்கப்பட்டது",
   pending: "நிலுவை",
   pay: "வழங்கு",
@@ -258,6 +267,13 @@ const ta: Dict = {
   undoToast: (name: string) => `${name} - வழங்கப்பட்டது என்ற குறிப்பு நீக்கப்பட்டது.`,
   payFailed: "வழங்கிய நிலை சேமிக்கப்படவில்லை. மீண்டும் முயற்சிக்கவும்.",
   saving: "சேமிக்கப்படுகிறது...",
+  noLeavesWeek: "இந்த வாரம் விடுப்பு இல்லை",
+  leaveBreakdown: (base: string, ded: string, net: string, full: number, half: number) => {
+    const parts: string[] = [];
+    if (full > 0) parts.push(`${full} முழு நாள்`);
+    if (half > 0) parts.push(`${half} அரை நாள்`);
+    return `வார ஊதியம் ${base} − ${ded} (${parts.join(", ")}) = ${net}`;
+  },
 
   newAdvance: "புதிய முன்பணம்",
   employee: "ஊழியர்",
@@ -365,25 +381,26 @@ function toISO(d: Date) {
 }
 const todayISO = () => toISO(new Date());
 
-function mondayOfThisWeek() {
-  const d = new Date();
-  d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); // Monday = start of week
-  return d;
-}
-function weekLabel(lang: Lang) {
-  const start = mondayOfThisWeek();
-  const end = new Date(start);
-  end.setDate(start.getDate() + 6);
+function formatWeekRange(startIso: string, endIso: string, lang: Lang) {
   const locale = lang === "ta" ? "ta-IN" : "en-IN";
-  const f = (d: Date) => d.toLocaleDateString(locale, { day: "numeric", month: "short" });
-  return `${f(start)} – ${f(end)}`;
+  const f = (iso: string) =>
+    new Date(`${iso}T00:00:00`).toLocaleDateString(locale, { day: "numeric", month: "short" });
+  return `${f(startIso)} – ${f(endIso)}`;
+}
+function formatPayday(iso: string, lang: Lang) {
+  const locale = lang === "ta" ? "ta-IN" : "en-IN";
+  return new Date(`${iso}T00:00:00`).toLocaleDateString(locale, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+  });
 }
 
 const inr = (n: number) =>
   new Intl.NumberFormat("en-IN", {
     style: "currency",
     currency: "INR",
-    maximumFractionDigits: 0,
+    maximumFractionDigits: 2,
   }).format(n);
 
 function toNum(v: unknown): number | null {
@@ -715,7 +732,11 @@ function ManagerPage() {
             aria-label="Toggle sidebar"
             className="rounded-md p-1.5 hover:bg-sidebar-accent cursor-pointer"
           >
-            {collapsed ? <PanelLeftOpen className="size-5" /> : <PanelLeftClose className="size-5" />}
+            {collapsed ? (
+              <PanelLeftOpen className="size-5" />
+            ) : (
+              <PanelLeftClose className="size-5" />
+            )}
           </button>
         </div>
 
@@ -899,11 +920,20 @@ function ManagerPage() {
 function WagesTab({ employees, t, lang }: { employees: Employee[]; t: Dict; lang: Lang }) {
   const [mode, setMode] = useState<WageMode>("daily");
   const today = useMemo(() => todayISO(), []);
-  const weekStart = useMemo(() => toISO(mondayOfThisWeek()), []);
-  const period = mode === "daily" ? today : weekStart;
+  // Weekly payouts run Sunday -> Saturday (paid every Saturday).
+  const week = useMemo(() => saturdayWeekRange(today), [today]);
+  const period = mode === "daily" ? today : week.start;
+
+  const {
+    records: weekAttendance,
+    loading: attLoading,
+    error: attError,
+  } = useAttendance(week.start, week.end);
 
   // Who has been paid for this day / week (true = paid)
   const [paid, setPaid] = useState<Record<string, boolean>>({});
+  // Amount actually saved when marked paid
+  const [paidAmounts, setPaidAmounts] = useState<Record<string, number | null>>({});
   // When each payment was marked (milliseconds), for the "Paid at 6:05 PM" line
   const [paidAt, setPaidAt] = useState<Record<string, number>>({});
   // Employees whose Pay / Undo is being saved right now
@@ -921,46 +951,57 @@ function WagesTab({ employees, t, lang }: { employees: Employee[]; t: Dict; lang
 
   // Daily tab: only daily-wage employees. Weekly tab: only weekly-wage employees.
   // Monthly-salary employees and anyone without a salary type are not listed.
-  const list = useMemo(
-    () => employees.filter((e) => e.wageType === mode),
-    [employees, mode],
-  );
+  const list = useMemo(() => employees.filter((e) => e.wageType === mode), [employees, mode]);
+
+  const weeklyCalcMap = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof computeWeeklyWage>>();
+    if (mode !== "weekly") return map;
+    for (const emp of list) {
+      if (emp.weeklyRate === null) continue;
+      const { fullLeave, halfLeave } = countWeekLeaves(
+        weekAttendance,
+        emp.id,
+        week.start,
+        week.end,
+      );
+      map.set(emp.id, computeWeeklyWage(emp.weeklyRate, fullLeave, halfLeave));
+    }
+    return map;
+  }, [list, mode, week.end, week.start, weekAttendance]);
 
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return list;
-    return list.filter(
-      (e) => e.name.toLowerCase().includes(q) || e.role.toLowerCase().includes(q),
-    );
+    return list.filter((e) => e.name.toLowerCase().includes(q) || e.role.toLowerCase().includes(q));
   }, [list, search]);
 
   // Load what was already saved for this day / week (only this wage type)
   useEffect(() => {
     let cancelled = false;
     setPaid({});
+    setPaidAmounts({});
     setPaidAt({});
     setToast(null);
     setError(null);
     (async () => {
       try {
         const snap = await getDocs(
-          query(
-            collection(db, "wages"),
-            where("period", "==", period),
-            where("type", "==", mode),
-          ),
+          query(collection(db, "wages"), where("period", "==", period), where("type", "==", mode)),
         );
         const existing: Record<string, boolean> = {};
+        const amounts: Record<string, number | null> = {};
         const times: Record<string, number> = {};
         snap.docs.forEach((d) => {
           const v = d.data();
           const id = String(v["employeeId"]);
           existing[id] = v["paid"] === true;
+          amounts[id] = typeof v["amount"] === "number" ? v["amount"] : null;
           const ms: number = v["updatedAt"]?.toMillis?.() ?? 0;
           if (ms) times[id] = ms;
         });
         if (!cancelled) {
           setPaid(existing);
+          setPaidAmounts(amounts);
           setPaidAt(times);
         }
       } catch (err) {
@@ -988,7 +1029,9 @@ function WagesTab({ employees, t, lang }: { employees: Employee[]; t: Dict; lang
   async function setPayment(emp: Employee, value: boolean) {
     if (busy[emp.id]) return;
     const key = `${mode}_${period}`;
-    const amt = wageAmount(emp, mode);
+    const weeklyCalc = mode === "weekly" ? weeklyCalcMap.get(emp.id) : undefined;
+    const amt =
+      mode === "weekly" ? (weeklyCalc ? weeklyCalc.payable : null) : wageAmount(emp, mode);
     setBusy((b) => ({ ...b, [emp.id]: true }));
     setError(null);
     try {
@@ -998,15 +1041,25 @@ function WagesTab({ employees, t, lang }: { employees: Employee[]; t: Dict; lang
         type: mode,
         period,
         paid: value,
-        amount: amt, // the owner's saved rate at the time it was marked
+        amount: amt, // daily rate, or weekly payable after leave deduction
+        ...(weeklyCalc
+          ? {
+              baseAmount: weeklyCalc.weeklyRate,
+              leaveDeduction: weeklyCalc.deduction,
+              leaveDays: weeklyCalc.leaveDays,
+            }
+          : {}),
         markedBy: auth.currentUser?.uid ?? null,
         updatedAt: serverTimestamp(),
       });
       // Only reached when the save really succeeded
       if (viewKeyRef.current === key) {
         setPaid((p) => ({ ...p, [emp.id]: value }));
+        setPaidAmounts((p) => ({ ...p, [emp.id]: amt }));
         setPaidAt((p) => ({ ...p, [emp.id]: Date.now() }));
-        setToast(value ? t.paidToast(emp.name, amt !== null ? inr(amt) : null) : t.undoToast(emp.name));
+        setToast(
+          value ? t.paidToast(emp.name, amt !== null ? inr(amt) : null) : t.undoToast(emp.name),
+        );
       }
     } catch (err) {
       console.error("wages save error:", err);
@@ -1027,7 +1080,8 @@ function WagesTab({ employees, t, lang }: { employees: Employee[]; t: Dict; lang
       minute: "2-digit",
     });
 
-  const errMsg = errText(error, t);
+  const errMsg =
+    errText(error, t) || (mode === "weekly" && attError ? errText(loadErr(attError), t) : "");
 
   return (
     <>
@@ -1041,7 +1095,13 @@ function WagesTab({ employees, t, lang }: { employees: Employee[]; t: Dict; lang
           ]}
         />
         <p className="mt-2 text-sm text-[#8A7A63]">
-          {mode === "daily" ? t.today : t.thisWeek(weekLabel(lang))} · {t.paidOf(paidCount, list.length)}
+          {mode === "daily"
+            ? t.today
+            : t.thisWeek(
+                formatWeekRange(week.start, week.end, lang),
+                formatPayday(week.end, lang),
+              )}{" "}
+          · {t.paidOf(paidCount, list.length)}
         </p>
       </div>
 
@@ -1083,8 +1143,12 @@ function WagesTab({ employees, t, lang }: { employees: Employee[]; t: Dict; lang
         )}
 
         {visible.map((emp) => {
-          const amt = wageAmount(emp, mode);
+          const weeklyCalc = mode === "weekly" ? weeklyCalcMap.get(emp.id) : undefined;
+          const computedAmt =
+            mode === "weekly" ? (weeklyCalc ? weeklyCalc.payable : null) : wageAmount(emp, mode);
           const isPaid = paid[emp.id] === true;
+          const displayAmt =
+            isPaid && paidAmounts[emp.id] != null ? paidAmounts[emp.id]! : computedAmt;
           const isBusy = busy[emp.id] === true;
           return (
             <li
@@ -1100,17 +1164,34 @@ function WagesTab({ employees, t, lang }: { employees: Employee[]; t: Dict; lang
                     <p className="truncate font-semibold">{emp.name}</p>
                     <span
                       className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-bold ${
-                        amt !== null
+                        displayAmt !== null
                           ? "bg-[#510A06]/10 text-[#510A06]"
                           : "bg-[#EADFC9] text-[#8A7A63]"
                       }`}
                     >
-                      {amt !== null
-                        ? `${inr(amt)} / ${mode === "daily" ? t.perDay : t.perWeek}`
+                      {displayAmt !== null
+                        ? `${inr(displayAmt)} / ${mode === "daily" ? t.perDay : t.perWeek}`
                         : t.noAmount}
                     </span>
                   </div>
                   <p className="truncate text-xs text-[#8A7A63]">{emp.role || "—"}</p>
+                  {mode === "weekly" && weeklyCalc && !attLoading && (
+                    <p
+                      className={`mt-0.5 text-xs font-medium ${
+                        weeklyCalc.deduction > 0 ? "text-[#9A3412]" : "text-[#8A7A63]"
+                      }`}
+                    >
+                      {weeklyCalc.deduction > 0
+                        ? t.leaveBreakdown(
+                            inr(weeklyCalc.weeklyRate),
+                            inr(weeklyCalc.deduction),
+                            inr(weeklyCalc.payable),
+                            weeklyCalc.fullLeave,
+                            weeklyCalc.halfLeave,
+                          )
+                        : t.noLeavesWeek}
+                    </p>
+                  )}
                   {isPaid && paidAt[emp.id] ? (
                     <p className="mt-0.5 flex items-center gap-1 text-xs font-medium text-green-700">
                       <CheckCircle2 className="size-3" />
@@ -1139,7 +1220,7 @@ function WagesTab({ employees, t, lang }: { employees: Employee[]; t: Dict; lang
                 ) : (
                   <button
                     type="button"
-                    disabled={isBusy}
+                    disabled={isBusy || (mode === "weekly" && attLoading)}
                     onClick={() => setPayment(emp, true)}
                     className="h-10 w-full rounded-lg bg-[#510A06] px-6 text-sm font-semibold text-white transition hover:bg-[#6B1109] disabled:opacity-60 sm:w-44"
                   >
@@ -1204,9 +1285,7 @@ function AdvancesTab({ employees, t }: { employees: Employee[]; t: Dict }) {
   async function loadAdvances() {
     try {
       // Only advances not yet deducted from a salary
-      const snap = await getDocs(
-        query(collection(db, "advances"), where("deducted", "==", false)),
-      );
+      const snap = await getDocs(query(collection(db, "advances"), where("deducted", "==", false)));
       const list: Advance[] = snap.docs
         .map((d) => {
           const v = d.data();
@@ -1249,7 +1328,7 @@ function AdvancesTab({ employees, t }: { employees: Employee[]; t: Dict }) {
     [advances],
   );
 
-  const selectedOutstanding = employeeId ? outstanding.get(employeeId)?.total ?? 0 : 0;
+  const selectedOutstanding = employeeId ? (outstanding.get(employeeId)?.total ?? 0) : 0;
   const selectedLimit = employeeId ? limitFor(employeeId) : 0;
   const overLimitNow =
     selectedLimit > 0 && selectedOutstanding + (Number(amount) || 0) > selectedLimit;
@@ -1359,9 +1438,7 @@ function AdvancesTab({ employees, t }: { employees: Employee[]; t: Dict }) {
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#8A7A63]">
-                {t.dateLabel}
-              </label>
+              <label className="mb-1 block text-xs font-medium text-[#8A7A63]">{t.dateLabel}</label>
               <input
                 type="date"
                 value={date}
@@ -1528,7 +1605,11 @@ function ExpensesTab({ t, lang }: { t: Dict; lang: Lang }) {
   const inputClass =
     "h-11 w-full rounded-lg border border-[#E3D5BE] bg-white px-3 text-sm outline-none focus:border-[#C2A181]";
   const errMsg = errText(error, t);
-  const dateText = now.toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" });
+  const dateText = now.toLocaleDateString(locale, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
   const timeText = now.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
 
   return (
@@ -1553,7 +1634,9 @@ function ExpensesTab({ t, lang }: { t: Dict; lang: Lang }) {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-[#8A7A63]">{t.categoryLabel}</label>
+            <label className="mb-1 block text-xs font-medium text-[#8A7A63]">
+              {t.categoryLabel}
+            </label>
             <select
               value={category}
               onChange={(e) => setCategory(e.target.value as ExpenseCategory | "")}
@@ -1582,7 +1665,9 @@ function ExpensesTab({ t, lang }: { t: Dict; lang: Lang }) {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-[#8A7A63]">{t.accountLabel}</label>
+            <label className="mb-1 block text-xs font-medium text-[#8A7A63]">
+              {t.accountLabel}
+            </label>
             <Segmented
               value={account}
               onChange={setAccount}
@@ -1604,7 +1689,9 @@ function ExpensesTab({ t, lang }: { t: Dict; lang: Lang }) {
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#8A7A63]">{t.paidToLabel}</label>
+              <label className="mb-1 block text-xs font-medium text-[#8A7A63]">
+                {t.paidToLabel}
+              </label>
               <input
                 value={paidTo}
                 onChange={(e) => setPaidTo(e.target.value)}
@@ -1689,9 +1776,7 @@ function StaffDetailsTab({ employees, t }: { employees: Employee[]; t: Dict }) {
       </div>
 
       {visible.length === 0 ? (
-        <div className="p-8 text-center text-sm text-[#8A7A63]">
-          {t.noStaffMatch(search)}
-        </div>
+        <div className="p-8 text-center text-sm text-[#8A7A63]">{t.noStaffMatch(search)}</div>
       ) : (
         <Table>
           <TableHeader>

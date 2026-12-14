@@ -1,27 +1,12 @@
+import { signInWithEmailAndPassword, signOut } from "firebase/auth";
 
-import {
-  signInWithEmailAndPassword,
-  signOut,
-} from "firebase/auth";
+import { doc, getDoc } from "firebase/firestore";
 
-import {
-  doc,
-  getDoc,
-} from "firebase/firestore";
-
-// @ts-ignore -- the JavaScript Firebase module has no declaration file.
 import { auth, db } from "../lib/firebase";
 
-export async function loginUser(
-  email: string,
-  password: string
-) {
+export async function loginUser(email: string, password: string) {
   // Step 1: Verify email and password
-  const result = await signInWithEmailAndPassword(
-    auth,
-    email.trim(),
-    password
-  );
+  const result = await signInWithEmailAndPassword(auth, email.trim(), password);
 
   const firebaseUser = result.user;
 
@@ -42,9 +27,7 @@ export async function loginUser(
     }
 
     // Step 4: Check user role
-    if (
-      !["owner", "hr", "manager"].includes(userData["role"])
-    ) {
+    if (!["owner", "hr", "manager"].includes(userData["role"])) {
       throw new Error("Invalid user role.");
     }
 
@@ -54,7 +37,6 @@ export async function loginUser(
       email: firebaseUser.email,
       role: userData["role"] as "owner" | "hr" | "manager",
     };
-
   } catch (error) {
     await signOut(auth);
     throw error;

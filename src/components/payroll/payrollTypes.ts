@@ -9,6 +9,7 @@ import {
   splitSalaryIntoFour,
   type SplitNumber,
 } from "@/lib/calc";
+import { cleanWhatsAppPhone } from "@/lib/whatsapp";
 import type { EmployeeRecord } from "@/services/employeeService";
 import type { PayrollRecord } from "@/services/payrollService";
 
@@ -29,7 +30,6 @@ export type PayrollEmployeeRow = {
   paidWeeks: WeekNumber[];
   status: RowStatus;
   paymentDate: string | null;
-  refNo: string | null;
 };
 
 export type WeekSummary = {
@@ -43,8 +43,8 @@ export type WeekSummary = {
   paidCount: number;
 };
 
-export function weekRange(w: number, dim: number) {
-  return fourWeekRange(w, dim);
+export function weekRange(w: number, dim: number, month?: string) {
+  return fourWeekRange(w, dim, month);
 }
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
@@ -59,7 +59,7 @@ export function computeActiveWeeks(
   const leave = leavingDate ? leavingDate.slice(0, 10) : null;
   const active: WeekNumber[] = [];
   for (const w of WEEKS) {
-    const { from, to } = weekRange(w, dim);
+    const { from, to } = weekRange(w, dim, month);
     const wStart = `${month}-${pad2(from)}`;
     const wEnd = `${month}-${pad2(to)}`;
     if ((!join || join <= wEnd) && (!leave || leave >= wStart)) {
@@ -87,11 +87,14 @@ export function computeRowStatus(
   const startedWeeks = (saved.startedWeeks?.length ? saved.startedWeeks : [...WEEKS]).filter(
     (w): w is WeekNumber => activeSet.has(w as WeekNumber),
   );
-  const paidWeeks = (
-    saved.status === "paid" ? activeWeeks : (saved.paidWeeks ?? [])
-  ).filter((w): w is WeekNumber => activeSet.has(w as WeekNumber));
+  const paidWeeks = (saved.status === "paid" ? activeWeeks : (saved.paidWeeks ?? [])).filter(
+    (w): w is WeekNumber => activeSet.has(w as WeekNumber),
+  );
 
-  if (saved.status === "paid" || (activeWeeks.length > 0 && paidWeeks.length >= activeWeeks.length)) {
+  if (
+    saved.status === "paid" ||
+    (activeWeeks.length > 0 && paidWeeks.length >= activeWeeks.length)
+  ) {
     return { status: "paid", paidWeeks: [...activeWeeks], startedWeeks: [...activeWeeks] };
   }
   if (paidWeeks.length > 0) {
@@ -103,18 +106,19 @@ export function computeRowStatus(
 export function computeWeekSummaries(
   rows: PayrollEmployeeRow[],
   dim: number,
+  month?: string,
 ): WeekSummary[] {
   return WEEKS.map((week) => {
-    const { from, to } = weekRange(week, dim);
+    const { from, to } = weekRange(week, dim, month);
     const eligible = rows.filter((r) => r.weekAmounts[week] !== null);
-    const total = round2(
-      eligible.reduce((sum, r) => sum + (r.weekAmounts[week] ?? 0), 0),
-    );
+    const total = round2(eligible.reduce((sum, r) => sum + (r.weekAmounts[week] ?? 0), 0));
     const paidCount = eligible.filter(
       (r) => r.status === "paid" || r.paidWeeks.includes(week),
     ).length;
     const startedCount = eligible.filter(
-      (r) => r.saved && (r.startedWeeks.includes(week) || r.paidWeeks.includes(week) || r.status === "paid"),
+      (r) =>
+        r.saved &&
+        (r.startedWeeks.includes(week) || r.paidWeeks.includes(week) || r.status === "paid"),
     ).length;
 
     let status: WeekStatus = "not_started";
@@ -137,11 +141,6 @@ export function computeWeekSummaries(
   });
 }
 
-export function defaultRefNo(month: string, index: number) {
-  const ym = month.replace("-", "").slice(2); // e.g. 2612
-  return `TXN${ym}${String(index).padStart(3, "0")}`;
-}
-
 export function formatPaymentDate(iso: string | null) {
   if (!iso) return "—";
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
@@ -160,12 +159,7 @@ export function formatCompactInr(n: number) {
   return `₹${Math.round(n)}`;
 }
 
-export function cleanWhatsAppPhone(raw: string) {
-  const digits = raw.replace(/\D/g, "");
-  if (!digits) return "";
-  if (digits.length === 10) return `91${digits}`;
-  return digits;
-}
+export { cleanWhatsAppPhone };
 
 export function buildWhatsAppMessage(opts: {
   template: string;
@@ -182,6 +176,11 @@ export function buildWhatsAppMessage(opts: {
     "",
     `Payroll Summary — ${fmtMonth(month)}`,
     `Employee: ${row.rec.employee.name}${row.rec.role ? ` (${row.rec.role})` : ""}`,
+  ];
+  if ((row.slip.incentive ?? 0) > 0) {
+    lines.push(`Incentives: +${inr(row.slip.incentive ?? 0)}`);
+  }
+  lines.push(
     `Net Salary: ${inr(row.slip.netSalary)}`,
     `Status: ${
       row.status === "paid"
@@ -192,8 +191,7 @@ export function buildWhatsAppMessage(opts: {
             ? "Pending"
             : "Not Started"
     }`,
-  ];
+  );
   if (row.paymentDate) lines.push(`Payment Date: ${formatPaymentDate(row.paymentDate)}`);
-  if (row.refNo) lines.push(`Ref No.: ${row.refNo}`);
   return lines.join("\n");
 }
