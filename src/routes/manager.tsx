@@ -21,7 +21,6 @@ import {
   type ExpenseAccount,
   type ExpenseCategory,
 } from "@/services/expenseService";
-// @ts-ignore -- the JavaScript Firebase module has no declaration file.
 import { auth, db } from "@/lib/firebase";
 
 export const Route = createFileRoute("/manager")({

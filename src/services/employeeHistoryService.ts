@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { onAuthStateChanged } from "firebase/auth";
 import { collection, onSnapshot, query, where, type DocumentData } from "firebase/firestore";
-// @ts-ignore -- the JavaScript Firebase module has no declaration file.
 import { auth, db } from "../lib/firebase";
 import type { AttStatus } from "@/services/attendanceService";
 import type { WageType } from "@/services/wageService";

@@ -16,13 +16,14 @@ import {
   thisMonth,
 } from "@/lib/calc";
 
+import type { EmergencyAdvance, EmergencyRepayment } from "@/lib/types";
+
 export const Route = createFileRoute("/_app/reports")({
   head: pageHead("Reports", "Monthly attendance and pay reports for Maayon."),
   component: ReportsPage,
 });
 
-// Loose types for records whose real shape lives in calc.ts. Swap in your own types if you have them.
-type Loose = { id: string; employeeId: string } & Record<string, unknown>;
+type AttendanceItem = { id: string; employeeId: string; date: string; type: string };
 type Employee = { id: string; name: string; joinDate?: string; exitDate?: string | null };
 type Payroll = {
   id: string;
@@ -53,9 +54,9 @@ function ReportsPage() {
   const payroll = useCollection<Payroll>("payroll");
   const wages = useCollection<Wage>("wages");
   const advances = useCollection<Advance>("advances");
-  const attendance = useCollection<Loose>("attendance");
-  const emergencyAdvances = useCollection<Loose>("emergencyAdvances");
-  const emergencyRepayments = useCollection<Loose>("emergencyRepayments");
+  const attendance = useCollection<AttendanceItem>("attendance");
+  const emergencyAdvances = useCollection<EmergencyAdvance>("emergencyAdvances");
+  const emergencyRepayments = useCollection<EmergencyRepayment>("emergencyRepayments");
 
   const [month, setMonth] = useState(thisMonth());
   const [empId, setEmpId] = useState(""); // "" = all employees
@@ -83,7 +84,7 @@ function ReportsPage() {
   // ---------- Per-employee stats (used by both views) ----------
   const stats = useMemo(() => {
     return sortedEmployees.map((e) => {
-      const lc = leaveCounts(attendance.data as any, e.id, month);
+      const lc = leaveCounts(attendance.data, e.id, month);
       const p = payroll.data.find((x) => x.employeeId === e.id && x.month === month);
       const daily = sum(
         wages.data
@@ -102,7 +103,7 @@ function ReportsPage() {
       const owed = sum(
         emergencyAdvances.data
           .filter((a) => a.employeeId === e.id)
-          .map((a) => emergencyStatus(a as any, emergencyRepayments.data as any).outstanding),
+          .map((a) => emergencyStatus(a, emergencyRepayments.data).outstanding),
       );
       return {
         emp: e,
@@ -138,9 +139,7 @@ function ReportsPage() {
   );
   const adv = sum(advances.data.filter((a) => inMonth(a.date)).map((a) => a.amount));
   const outstanding = sum(
-    emergencyAdvances.data.map(
-      (a) => emergencyStatus(a as any, emergencyRepayments.data as any).outstanding,
-    ),
+    emergencyAdvances.data.map((a) => emergencyStatus(a, emergencyRepayments.data).outstanding),
   );
 
   const activeStats = stats.filter((s) => isActiveIn(s.emp, month));

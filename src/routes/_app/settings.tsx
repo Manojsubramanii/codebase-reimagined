@@ -21,7 +21,7 @@ import { Button } from "@/components/ui/button";
 import { db } from "@/lib/firebase";
 import { logAudit } from "@/lib/audit";
 import { todayISO } from "@/lib/calc";
-import { getAuth } from "firebase/auth";
+import { useAuth } from "@/lib/useAuth";
 
 export const Route = createFileRoute("/_app/settings")({
   head: pageHead("Settings", "Business details, backup and activity log for Maayon HR."),
@@ -57,24 +57,8 @@ async function fetchBiz(): Promise<Business | null> {
 }
 
 function SettingsPage() {
-  const [role, setRole] = useState<string | null>(null);
-  const [ready, setReady] = useState(false);
+  const { role, ready } = useAuth();
   const isOwner = role === "owner";
-
-  useEffect(() => {
-    let active = true;
-    getDoc(doc(db, "users", getAuth().currentUser?.uid ?? ""))
-      .then((profile) => {
-        if (active) setRole(profile.exists() ? String(profile.data()["role"] ?? "") : null);
-      })
-      .catch((e) => console.error("User profile load failed", e))
-      .finally(() => {
-        if (active) setReady(true);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   const [biz, setBiz] = useState<Business>(EMPTY_BIZ);
   const [busy, setBusy] = useState(false);

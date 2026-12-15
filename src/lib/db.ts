@@ -157,9 +157,13 @@ export function startSession(
     name: string;
     email: string | null;
     role: string;
+    roles?: readonly string[];
   },
   remember = true,
 ) {
+  const nextRoles =
+    profile.roles && profile.roles.length > 0 ? [...new Set(profile.roles)] : [profile.role];
+
   mutate((d) => {
     const email = (profile.email ?? "").toLowerCase();
     const existing = d.users.find((u) => u.id === profile.uid);
@@ -179,7 +183,9 @@ export function startSession(
     }
 
     d.userRoles = d.userRoles.filter((r) => r.userId !== profile.uid);
-    d.userRoles.push({ id: uid(), userId: profile.uid, role: profile.role as Role });
+    for (const r of nextRoles) {
+      d.userRoles.push({ id: uid(), userId: profile.uid, role: r as Role });
+    }
   });
 
   const keep = remember ? localStorage : sessionStorage;

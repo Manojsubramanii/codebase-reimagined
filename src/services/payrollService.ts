@@ -11,7 +11,6 @@ import {
   where,
   writeBatch,
 } from "firebase/firestore";
-// @ts-ignore -- the JavaScript Firebase module has no declaration file.
 import { auth, db } from "../lib/firebase";
 import { nextMonth, round2, todayISO } from "@/lib/calc";
 import type { EmergencyRepayment } from "@/lib/types";

@@ -24,7 +24,6 @@ import {
   type AttendanceEntry,
 } from "@/services/attendanceService";
 import { matchesName } from "@/lib/tamilSearch";
-// @ts-ignore -- the JavaScript Firebase module has no declaration file.
 import { auth, db } from "@/lib/firebase";
 
 /* ------------------------------------------------------------------ */

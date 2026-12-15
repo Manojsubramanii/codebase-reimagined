@@ -22,6 +22,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import logo from "@/assets/Group-3.png";
 import { cn } from "@/lib/utils";
 import { currentUser, signOut, useDB } from "@/lib/db";
+import { logoutUser } from "@/services/authService";
 
 type Item = { label: string; icon: typeof Users; to?: string };
 const NAV: Item[] = [
@@ -108,9 +109,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
   const path = useRouterState({ select: (s) => s.location.pathname });
-  const logout = () => {
+  const logout = async () => {
     signOut();
-    navigate({ to: "/login", replace: true });
+    await logoutUser().catch(() => undefined);
+    await navigate({ to: "/login", replace: true });
   };
 
   return (
