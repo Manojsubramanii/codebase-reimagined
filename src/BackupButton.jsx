@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { db } from './firebase'; // CHANGE THIS: the file in your app that exports your Firestore "db"
+import { db } from './lib/firebase';
 import { runBackup, getCutoff } from './backupLogic';
 
 // ============================ SETTINGS (edit these) ============================

@@ -9,7 +9,6 @@ import {
 } from "firebase/auth";
 import logo from "@/assets/Group-3.png";
 import { startSession } from "@/lib/db";
-// @ts-ignore -- the JavaScript Firebase module has no declaration file.
 import { auth } from "@/lib/firebase";
 
 export const Route = createFileRoute("/login")({
@@ -66,19 +65,27 @@ function LoginPage() {
 
       await navigate({ to: roleRoutes[access.role] });
     } catch (err: unknown) {
-      console.error("login error:", err);
       const code =
         typeof err === "object" && err !== null && "code" in err
           ? String(err.code)
           : "";
 
       if (code === "auth/popup-closed-by-user") {
+        console.warn("login cancelled:", code);
         setError("Sign-in was cancelled.");
       } else if (code === "auth/popup-blocked") {
+        console.warn("login popup blocked:", code);
         setError("Allow pop-ups for this site, then try again.");
       } else if (code === "auth/unauthorized-domain") {
-        setError("This website is not added to Firebase authorised domains.");
+        const host = typeof window !== "undefined" ? window.location.hostname : "";
+        console.warn("login unauthorized domain:", host);
+        setError(
+          host
+            ? `Domain "${host}" is not authorised in Firebase. Add it in Firebase Console → Authentication → Settings → Authorized domains.`
+            : "This website is not added to Firebase authorised domains.",
+        );
       } else {
+        console.error("login error:", err);
         setError("Unable to sign in. Please try again.");
       }
     } finally {
