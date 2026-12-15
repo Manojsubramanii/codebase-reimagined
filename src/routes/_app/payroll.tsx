@@ -84,7 +84,10 @@ function PayrollPage() {
     !empLoading && !adv.loading && !emg.loading && !att.loading && !pay.loading && !prevPay.loading;
 
   const carryMap = useMemo(
-    () => new Map<string, number>(prevPay.records.map((r) => [r.employeeId, r.shortfall] as [string, number])),
+    () =>
+      new Map<string, number>(
+        prevPay.records.map((r) => [r.employeeId, r.shortfall] as [string, number]),
+      ),
     [prevPay.records],
   );
 
@@ -93,14 +96,19 @@ function PayrollPage() {
       items
         .filter(
           ({ employee: e, settings: s }) =>
-            s?.monthlyBase != null && e.joiningDate <= monthEnd && (!e.leavingDate || e.leavingDate >= monthStart),
+            s?.monthlyBase != null &&
+            e.joiningDate <= monthEnd &&
+            (!e.leavingDate || e.leavingDate >= monthStart),
         )
         .sort((a, b) => a.employee.name.localeCompare(b.employee.name)),
     [items, monthStart, monthEnd],
   );
 
   const savedMap = useMemo(
-    () => new Map<string, PayrollRecord>(pay.records.map((r) => [r.employeeId, r] as [string, PayrollRecord])),
+    () =>
+      new Map<string, PayrollRecord>(
+        pay.records.map((r) => [r.employeeId, r] as [string, PayrollRecord]),
+      ),
     [pay.records],
   );
 
@@ -144,7 +152,10 @@ function PayrollPage() {
     const s = rec.settings!;
     const leaveLines: LeaveLine[] = att.records
       .filter((r) => r.employeeId === e.id && r.status !== "full")
-      .map((r) => ({ date: r.date, kind: r.status === "leave" ? ("full" as const) : ("half" as const) }))
+      .map((r) => ({
+        date: r.date,
+        kind: r.status === "leave" ? ("full" as const) : ("half" as const),
+      }))
       .sort((a, b) => a.date.localeCompare(b.date));
     const fullLeave = leaveLines.filter((l) => l.kind === "full").length;
     const halfLeave = leaveLines.length - fullLeave;
@@ -155,7 +166,7 @@ function PayrollPage() {
     const carry = carryMap.get(e.id) ?? 0;
     const r = computePayroll({
       base: s.monthlyBase ?? 0,
-      pf: s.pfApplicable ? s.pfAmount ?? 0 : 0,
+      pf: s.pfApplicable ? (s.pfAmount ?? 0) : 0,
       joining: e.joiningDate,
       leaving: e.leavingDate,
       month,
@@ -381,7 +392,9 @@ function PayrollPage() {
     }
 
     if (!driveReady) {
-      toast.error('Payroll saved, but Google Drive was not connected. Tap "Backup to Google Drive" to try again.');
+      toast.error(
+        'Payroll saved, but Google Drive was not connected. Tap "Backup to Google Drive" to try again.',
+      );
       setBusy("");
       return;
     }
@@ -431,7 +444,9 @@ function PayrollPage() {
     }
 
     if (!driveReady) {
-      toast.error('Marked as paid, but Google Drive was not connected. Tap "Backup to Google Drive" to update the PDFs.');
+      toast.error(
+        'Marked as paid, but Google Drive was not connected. Tap "Backup to Google Drive" to update the PDFs.',
+      );
       setBusy("");
       return;
     }
@@ -440,7 +455,8 @@ function PayrollPage() {
   };
 
   const undo = (sp: PayrollRecord) => {
-    if (sp.status === "paid" && !window.confirm("This salary is marked as paid. Remove it anyway?")) return;
+    if (sp.status === "paid" && !window.confirm("This salary is marked as paid. Remove it anyway?"))
+      return;
     void run(sp.id, () => undoPayroll(sp), "Payroll removed. Advances and repayments are back.");
   };
 
@@ -466,7 +482,9 @@ function PayrollPage() {
         }
       />
 
-      {error && <div className="mb-4 rounded-lg bg-danger-soft p-3 text-sm text-destructive">{error}</div>}
+      {error && (
+        <div className="mb-4 rounded-lg bg-danger-soft p-3 text-sm text-destructive">{error}</div>
+      )}
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <Input
@@ -476,7 +494,11 @@ function PayrollPage() {
           onChange={(e) => e.target.value && setMonth(e.target.value)}
           className="h-12 w-auto bg-card"
         />
-        <div className="flex h-12 overflow-hidden rounded-md border bg-card" role="group" aria-label="Pay type">
+        <div
+          className="flex h-12 overflow-hidden rounded-md border bg-card"
+          role="group"
+          aria-label="Pay type"
+        >
           {(["monthly", "weekly"] as const).map((k) => (
             <button
               key={k}
@@ -491,7 +513,11 @@ function PayrollPage() {
           ))}
         </div>
         {mode === "weekly" && (
-          <div className="flex h-12 overflow-hidden rounded-md border bg-card" role="group" aria-label="Week">
+          <div
+            className="flex h-12 overflow-hidden rounded-md border bg-card"
+            role="group"
+            aria-label="Week"
+          >
             {WEEKS.map((w) => (
               <button
                 key={w}
@@ -508,21 +534,32 @@ function PayrollPage() {
         )}
         {mode === "monthly" && anyUnsaved && (
           <Button className="h-12" onClick={saveAll} disabled={!ready || busy !== ""}>
-            {busy === "all" ? "Saving..." : busy === "drive" ? "Saving to Google Drive..." : "Save all"}
+            {busy === "all"
+              ? "Saving..."
+              : busy === "drive"
+                ? "Saving to Google Drive..."
+                : "Save all"}
           </Button>
         )}
         {mode === "monthly" && anySaved && (
           <Button
             variant="outline"
             className="h-12"
-            onClick={() => setSlips(emps.filter((rec) => savedMap.has(rec.employee.id)).map(slipFor))}
+            onClick={() =>
+              setSlips(emps.filter((rec) => savedMap.has(rec.employee.id)).map(slipFor))
+            }
           >
             <Printer />
             Print all payslips
           </Button>
         )}
         {mode === "monthly" && anySaved && (
-          <Button variant="outline" className="h-12" onClick={backupNow} disabled={!ready || busy !== ""}>
+          <Button
+            variant="outline"
+            className="h-12"
+            onClick={backupNow}
+            disabled={!ready || busy !== ""}
+          >
             {busy === "drive" ? "Saving to Google Drive..." : "Backup to Google Drive"}
           </Button>
         )}
@@ -533,7 +570,9 @@ function PayrollPage() {
             disabled={!ready || emps.length === 0}
             onClick={() =>
               setWeeklySlips(
-                emps.filter((rec) => calcWeek(rec, week).days > 0).map((rec) => buildWeekly(rec, week)),
+                emps
+                  .filter((rec) => calcWeek(rec, week).days > 0)
+                  .map((rec) => buildWeekly(rec, week)),
               )
             }
           >
@@ -541,7 +580,11 @@ function PayrollPage() {
             Print all week {week}
           </Button>
         )}
-        <div className="flex h-12 overflow-hidden rounded-md border bg-card" role="group" aria-label="Payslip language">
+        <div
+          className="flex h-12 overflow-hidden rounded-md border bg-card"
+          role="group"
+          aria-label="Payslip language"
+        >
           {(["en", "ta"] as const).map((l) => (
             <button
               key={l}
@@ -610,7 +653,11 @@ function PayrollPage() {
       {mode === "weekly" && ready && emps.length > 0 && (
         <>
           <Panel className="mb-4">
-            <Row label={`Total · Week ${week} · ${fmtMonth(month)}`} value={inr(weekTotal)} strong />
+            <Row
+              label={`Total · Week ${week} · ${fmtMonth(month)}`}
+              value={inr(weekTotal)}
+              strong
+            />
             <div className="mt-1 text-xs text-muted-foreground">
               {fmtDate(`${month}-01`)} – {fmtDate(`${month}-${pad2(wr.to)}`)}
               {week === 1 ? "" : ` · Weeks 1 to ${week} added together`}
@@ -625,9 +672,13 @@ function PayrollPage() {
                 <Panel
                   key={rec.employee.id}
                   title={rec.employee.name}
-                  action={<Pill tone={off ? "muted" : "ok"}>{off ? "Not employed" : `Week ${week}`}</Pill>}
+                  action={
+                    <Pill tone={off ? "muted" : "ok"}>{off ? "Not employed" : `Week ${week}`}</Pill>
+                  }
                 >
-                  {rec.role && <div className="-mt-1 mb-2 text-xs text-muted-foreground">{rec.role}</div>}
+                  {rec.role && (
+                    <div className="-mt-1 mb-2 text-xs text-muted-foreground">{rec.role}</div>
+                  )}
 
                   {off ? (
                     <p className="text-sm text-muted-foreground">Not employed during this week.</p>
@@ -642,7 +693,9 @@ function PayrollPage() {
                       {c.leaveLines.length > 0 && (
                         <Detail>
                           {c.leaveLines
-                            .map((l) => `${fmtDate(l.date)} (${l.kind === "full" ? "Full" : "Half"})`)
+                            .map(
+                              (l) => `${fmtDate(l.date)} (${l.kind === "full" ? "Full" : "Half"})`,
+                            )
                             .join(" · ")}
                         </Detail>
                       )}
@@ -659,7 +712,8 @@ function PayrollPage() {
                       {c.emergencyLines.map((l) => (
                         <Detail key={l.advanceId}>
                           {l.paused ? "Paused this month · " : `${inr(l.amount)} · `}
-                          of {inr(l.total)} given {fmtDate(l.givenOn)} · balance after {inr(l.balanceAfter)}
+                          of {inr(l.total)} given {fmtDate(l.givenOn)} · balance after{" "}
+                          {inr(l.balanceAfter)}
                         </Detail>
                       ))}
 
@@ -686,7 +740,11 @@ function PayrollPage() {
       )}
 
       {mode === "weekly" && ready && emps.length === 0 && (
-        <EmptyState icon={Receipt} title="No monthly salary employees" text="Employees with salary type A, B or C appear here." />
+        <EmptyState
+          icon={Receipt}
+          title="No monthly salary employees"
+          text="Employees with salary type A, B or C appear here."
+        />
       )}
 
       {mode === "weekly" && !ready && <p className="text-muted-foreground">Loading...</p>}
@@ -694,7 +752,11 @@ function PayrollPage() {
       {mode !== "monthly" ? null : !ready ? (
         <p className="text-muted-foreground">Loading...</p>
       ) : emps.length === 0 ? (
-        <EmptyState icon={Receipt} title="No monthly salary employees" text="Employees with salary type A, B or C appear here." />
+        <EmptyState
+          icon={Receipt}
+          title="No monthly salary employees"
+          text="Employees with salary type A, B or C appear here."
+        />
       ) : (
         <div className="grid gap-3 md:grid-cols-2">
           {emps.map((rec) => {
@@ -714,13 +776,18 @@ function PayrollPage() {
                   </Pill>
                 }
               >
-                {rec.role && <div className="-mt-1 mb-2 text-xs text-muted-foreground">{rec.role}</div>}
+                {rec.role && (
+                  <div className="-mt-1 mb-2 text-xs text-muted-foreground">{rec.role}</div>
+                )}
 
                 <Row label="Base salary" value={inr(v.baseSalary)} />
                 <Row label={`Eligible (${v.eligibleDays} days)`} value={inr(v.eligibleBase)} />
                 <Row label="PF" value={`− ${inr(v.pf)}`} />
 
-                <Row label={`Leave (${v.fullLeave} full, ${v.halfLeave} half)`} value={`− ${inr(v.leaveDeduction)}`} />
+                <Row
+                  label={`Leave (${v.fullLeave} full, ${v.halfLeave} half)`}
+                  value={`− ${inr(v.leaveDeduction)}`}
+                />
                 {v.leaveLines.length > 0 && (
                   <Detail>
                     {v.leaveLines
@@ -741,7 +808,8 @@ function PayrollPage() {
                 {v.emergencyLines.map((l) => (
                   <Detail key={l.advanceId}>
                     {l.paused ? "Paused this month · " : `${inr(l.amount)} · `}
-                    of {inr(l.total)} given {fmtDate(l.givenOn)} · balance after {inr(l.balanceAfter)}
+                    of {inr(l.total)} given {fmtDate(l.givenOn)} · balance after{" "}
+                    {inr(l.balanceAfter)}
                   </Detail>
                 ))}
 
@@ -755,7 +823,8 @@ function PayrollPage() {
                 <Row label="Net salary" value={inr(v.netSalary)} strong />
                 {v.shortfall > 0 && (
                   <p className="mt-2 rounded-md bg-danger-soft p-2 text-xs text-destructive">
-                    Deductions are more than the salary. {inr(v.shortfall)} will be deducted from next month.
+                    Deductions are more than the salary. {inr(v.shortfall)} will be deducted from
+                    next month.
                   </p>
                 )}
 
@@ -781,12 +850,16 @@ function PayrollPage() {
                     Payslip
                   </Button>
                   {sp && (
-                    <Button variant="outline" className="h-11" onClick={() => undo(sp)} disabled={isBusy}>
+                    <Button
+                      variant="outline"
+                      className="h-11"
+                      onClick={() => undo(sp)}
+                      disabled={isBusy}
+                    >
                       Undo
                     </Button>
                   )}
                 </div>
-
               </Panel>
             );
           })}

@@ -67,10 +67,7 @@ function LoginPage() {
       await navigate({ to: roleRoutes[access.role] });
     } catch (err: unknown) {
       console.error("login error:", err);
-      const code =
-        typeof err === "object" && err !== null && "code" in err
-          ? String(err.code)
-          : "";
+      const code = typeof err === "object" && err !== null && "code" in err ? String(err.code) : "";
 
       if (code === "auth/popup-closed-by-user") {
         setError("Sign-in was cancelled.");
@@ -93,9 +90,7 @@ function LoginPage() {
           <img src={logo} alt="" className="mx-auto h-20 w-auto" />
           <h1 className="mt-3 text-2xl font-bold text-primary">Maayon Groups</h1>
           <p className="text-sm font-medium text-foreground">Krishna Traders</p>
-          <p className="mt-2 text-sm text-muted-foreground">
-            People & Pay Management
-          </p>
+          <p className="mt-2 text-sm text-muted-foreground">People & Pay Management</p>
         </div>
 
         <div className="mb-6">

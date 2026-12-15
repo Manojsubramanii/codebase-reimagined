@@ -140,16 +140,50 @@
 }
 
 @layer base {
-  body { font-family: var(--font-sans); font-size: 15px; -webkit-tap-highlight-color: transparent; }
-  h1, h2, h3, h4 { font-family: var(--font-display); font-weight: 700; }
+  body {
+    font-family: var(--font-sans);
+    font-size: 15px;
+    -webkit-tap-highlight-color: transparent;
+  }
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    font-weight: 700;
+  }
 }
 
 @layer base {
-  :lang(ta) { font-family: "Noto Serif Tamil", "Manrope", serif; line-height: 1.65; letter-spacing: 0; text-transform: none; overflow-wrap: anywhere; }
-  thead { background-color: var(--color-primary); color: var(--color-primary-foreground); }
-  thead th { color: var(--color-primary-foreground); }
-  tbody tr:nth-child(even) { background-color: color-mix(in oklab, var(--sand) 45%, transparent); }
+  :lang(ta) {
+    font-family: "Noto Serif Tamil", "Manrope", serif;
+    line-height: 1.65;
+    letter-spacing: 0;
+    text-transform: none;
+    overflow-wrap: anywhere;
+  }
+  thead {
+    background-color: var(--color-primary);
+    color: var(--color-primary-foreground);
+  }
+  thead th {
+    color: var(--color-primary-foreground);
+  }
+  tbody tr:nth-child(even) {
+    background-color: color-mix(in oklab, var(--sand) 45%, transparent);
+  }
 }
-@utility brand-divider { height: 1px; width: 100%; max-width: 10rem; background: var(--metallic); }
-@utility brand-mono { filter: grayscale(1) brightness(0); }
-@media print { .brand-print img { filter: grayscale(1) brightness(0); } }
+@utility brand-divider {
+  height: 1px;
+  width: 100%;
+  max-width: 10rem;
+  background: var(--metallic);
+}
+@utility brand-mono {
+  filter: grayscale(1) brightness(0);
+}
+@media print {
+  .brand-print img {
+    filter: grayscale(1) brightness(0);
+  }
+}

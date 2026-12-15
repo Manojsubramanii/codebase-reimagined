@@ -1,8 +1,39 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { collection, limit, onSnapshot, orderBy, query, where, type Timestamp } from "firebase/firestore";
-import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Users, UserCheck, CalendarX, Receipt, Wallet, HandCoins, Clock, UserPlus, CalendarCheck, Activity, AlertTriangle } from "lucide-react";
+import {
+  collection,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  where,
+  type Timestamp,
+} from "firebase/firestore";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import {
+  Users,
+  UserCheck,
+  CalendarX,
+  Receipt,
+  Wallet,
+  HandCoins,
+  Clock,
+  UserPlus,
+  CalendarCheck,
+  Activity,
+  AlertTriangle,
+} from "lucide-react";
 import { PageHeader, EmptyState } from "@/components/AppShell";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -28,13 +59,25 @@ export const Route = createFileRoute("/_app/dashboard")({
   component: Dashboard,
 });
 
-const COLORS = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)", "var(--chart-5)"];
+const COLORS = [
+  "var(--chart-1)",
+  "var(--chart-2)",
+  "var(--chart-3)",
+  "var(--chart-4)",
+  "var(--chart-5)",
+];
 
 type Payroll = { id: string; employeeId: string; month: string; status: string; netSalary: number };
 type Wage = { id: string; amount: number; date?: string; weekEnd?: string; status?: string };
 type Advance = { id: string; amount: number; deductedInPayrollId?: string | null };
 type Att = { id: string; employeeId: string; date: string; status?: string; type?: string };
-type Log = { id: string; action: string; detail?: string; userName?: string; createdAt?: Timestamp | null };
+type Log = {
+  id: string;
+  action: string;
+  detail?: string;
+  userName?: string;
+  createdAt?: Timestamp | null;
+};
 
 // Attendance is saved as status "leave" / half day / present. Be tolerant of the exact wording.
 const kindOf = (a: Att): "full" | "half" | "leave" => {
@@ -72,10 +115,23 @@ function useRecentLogs(enabled: boolean) {
   return logs;
 }
 
-function Stat({ icon: Icon, label, value, hint }: { icon: typeof Users; label: string; value: string | number; hint?: string }) {
+function Stat({
+  icon: Icon,
+  label,
+  value,
+  hint,
+}: {
+  icon: typeof Users;
+  label: string;
+  value: string | number;
+  hint?: string;
+}) {
   return (
     <div className="rounded-xl bg-card border border-border p-4 shadow-card">
-      <div className="flex items-center gap-2 text-muted-foreground text-sm"><Icon className="size-4 text-olive" />{label}</div>
+      <div className="flex items-center gap-2 text-muted-foreground text-sm">
+        <Icon className="size-4 text-olive" />
+        {label}
+      </div>
       <div className="mt-2 text-2xl font-bold">{value}</div>
       {hint && <div className="text-xs text-muted-foreground mt-1">{hint}</div>}
     </div>
@@ -112,10 +168,14 @@ function Dashboard() {
 
   const s = useMemo(() => {
     const employees = emps.items.map((r) => r.employee);
-    const employed = new Set(employees.filter((e) => isEmployedOn(e.joiningDate, e.leavingDate, today)).map((e) => e.id));
+    const employed = new Set(
+      employees.filter((e) => isEmployedOn(e.joiningDate, e.leavingDate, today)).map((e) => e.id),
+    );
 
     const todays = attendance.filter((a) => employed.has(a.employeeId));
-    let full = 0, half = 0, leave = 0;
+    let full = 0,
+      half = 0,
+      leave = 0;
     for (const a of todays) {
       const k = kindOf(a);
       if (k === "half") half++;
@@ -125,13 +185,22 @@ function Dashboard() {
 
     const monthPayroll = payroll.data.filter((p) => p.month === month && p.status !== "draft");
     const calculated = monthPayroll.reduce((t, p) => t + p.netSalary, 0);
-    const paid = monthPayroll.filter((p) => p.status === "paid").reduce((t, p) => t + p.netSalary, 0);
+    const paid = monthPayroll
+      .filter((p) => p.status === "paid")
+      .reduce((t, p) => t + p.netSalary, 0);
     const daily = wages.data
-      .filter((w) => !w.weekEnd && (w.date ?? "").startsWith(month) && (w.status ?? "paid") === "paid")
+      .filter(
+        (w) => !w.weekEnd && (w.date ?? "").startsWith(month) && (w.status ?? "paid") === "paid",
+      )
       .reduce((t, w) => t + w.amount, 0);
-    const outstanding = advances.data.filter((a) => !a.deductedInPayrollId).reduce((t, a) => t + a.amount, 0);
+    const outstanding = advances.data
+      .filter((a) => !a.deductedInPayrollId)
+      .reduce((t, a) => t + a.amount, 0);
     const emergencyOwed = round2(
-      emg.advances.reduce((t, a) => t + Math.max(0, emergencyStatus(a, emg.repayments).outstanding), 0),
+      emg.advances.reduce(
+        (t, a) => t + Math.max(0, emergencyStatus(a, emg.repayments).outstanding),
+        0,
+      ),
     );
     const pending = payroll.data.filter((p) => p.status === "published").length;
     const left = employees.filter((e) => e.leavingDate && e.leavingDate < today).length;
@@ -152,7 +221,8 @@ function Dashboard() {
     const types = (Object.keys(SALARY_TYPE_SHORT) as SalaryType[])
       .map((t) => ({
         name: SALARY_TYPE_SHORT[t],
-        value: emps.items.filter((r) => r.settings?.salaryType === t && employed.has(r.employee.id)).length,
+        value: emps.items.filter((r) => r.settings?.salaryType === t && employed.has(r.employee.id))
+          .length,
       }))
       .filter((t) => t.value > 0);
 
@@ -164,20 +234,55 @@ function Dashboard() {
     ];
 
     return {
-      total: employees.length, full, half, leave, calculated, paid, daily, outstanding, emergencyOwed,
-      pending, left, months, types, attendance: attendanceBars, employedCount: employed.size,
+      total: employees.length,
+      full,
+      half,
+      leave,
+      calculated,
+      paid,
+      daily,
+      outstanding,
+      emergencyOwed,
+      pending,
+      left,
+      months,
+      types,
+      attendance: attendanceBars,
+      employedCount: employed.size,
     };
-  }, [emps.items, attendance, payroll.data, wages.data, advances.data, emg.advances, emg.repayments, month, today]);
+  }, [
+    emps.items,
+    attendance,
+    payroll.data,
+    wages.data,
+    advances.data,
+    emg.advances,
+    emg.repayments,
+    month,
+    today,
+  ]);
 
-  if (!ready || emps.loading) return <p className="py-8 text-center text-muted-foreground">Loading…</p>;
+  if (!ready || emps.loading)
+    return <p className="py-8 text-center text-muted-foreground">Loading…</p>;
 
   if (emps.items.length === 0)
     return (
       <>
         <PageHeader title="Dashboard" subtitle="Welcome to Maayon HR" />
         {emps.error && <p className="mb-3 text-sm text-destructive">{emps.error}</p>}
-        <EmptyState icon={Users} title="No employees yet" text="Add your first employee to start tracking attendance and salary."
-          action={<Button asChild size="lg"><Link to="/employees/new"><UserPlus />Add Employee</Link></Button>} />
+        <EmptyState
+          icon={Users}
+          title="No employees yet"
+          text="Add your first employee to start tracking attendance and salary."
+          action={
+            <Button asChild size="lg">
+              <Link to="/employees/new">
+                <UserPlus />
+                Add Employee
+              </Link>
+            </Button>
+          }
+        />
       </>
     );
 
@@ -185,29 +290,103 @@ function Dashboard() {
 
   return (
     <>
-      <PageHeader title="Dashboard" subtitle={new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })}
-        action={<div className="flex items-center gap-2"><span className="text-sm text-muted-foreground">Month</span><Input type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} className="h-10 w-40 bg-card" /></div>} />
+      <PageHeader
+        title="Dashboard"
+        subtitle={new Date().toLocaleDateString("en-IN", {
+          weekday: "long",
+          day: "numeric",
+          month: "long",
+        })}
+        action={
+          <div className="flex items-center gap-2">
+            <span className="text-sm text-muted-foreground">Month</span>
+            <Input
+              type="month"
+              value={month}
+              onChange={(e) => e.target.value && setMonth(e.target.value)}
+              className="h-10 w-40 bg-card"
+            />
+          </div>
+        }
+      />
 
       {payrollDenied && (
-        <p className="mb-3 text-xs text-muted-foreground">Salary figures are visible to owners only.</p>
+        <p className="mb-3 text-xs text-muted-foreground">
+          Salary figures are visible to owners only.
+        </p>
       )}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <Stat icon={Users} label="Total Employees" value={s.total} hint={`All records · ${s.employedCount} working, ${s.left} left`} />
-        <Stat icon={UserCheck} label="Present Today" value={s.full + s.half} hint={`${s.full} full · ${s.half} half day`} />
+        <Stat
+          icon={Users}
+          label="Total Employees"
+          value={s.total}
+          hint={`All records · ${s.employedCount} working, ${s.left} left`}
+        />
+        <Stat
+          icon={UserCheck}
+          label="Present Today"
+          value={s.full + s.half}
+          hint={`${s.full} full · ${s.half} half day`}
+        />
         <Stat icon={CalendarX} label="On Leave Today" value={s.leave} />
-        <Stat icon={Clock} label="Pending Salary Payments" value={payrollDenied ? "—" : s.pending} hint="Published, not paid" />
-        <Stat icon={Receipt} label="Monthly Salary Expenditure" value={money(s.calculated)} hint={`Calculated · Paid ${money(s.paid)}`} />
-        <Stat icon={Wallet} label="Daily Wage Expenditure" value={inr(s.daily)} hint="Paid this month" />
-        <Stat icon={HandCoins} label="Outstanding Advances" value={inr(s.outstanding)} hint="Previous amount balance" />
-        <Stat icon={AlertTriangle} label="Emergency Still Owed" value={inr(s.emergencyOwed)} hint="All time, all employees" />
+        <Stat
+          icon={Clock}
+          label="Pending Salary Payments"
+          value={payrollDenied ? "—" : s.pending}
+          hint="Published, not paid"
+        />
+        <Stat
+          icon={Receipt}
+          label="Monthly Salary Expenditure"
+          value={money(s.calculated)}
+          hint={`Calculated · Paid ${money(s.paid)}`}
+        />
+        <Stat
+          icon={Wallet}
+          label="Daily Wage Expenditure"
+          value={inr(s.daily)}
+          hint="Paid this month"
+        />
+        <Stat
+          icon={HandCoins}
+          label="Outstanding Advances"
+          value={inr(s.outstanding)}
+          hint="Previous amount balance"
+        />
+        <Stat
+          icon={AlertTriangle}
+          label="Emergency Still Owed"
+          value={inr(s.emergencyOwed)}
+          hint="All time, all employees"
+        />
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mt-5">
-        <Button asChild size="lg" className="h-12"><Link to="/employees/new"><UserPlus />Add Employee</Link></Button>
-        <Button asChild size="lg" variant="outline" className="h-12 bg-card"><Link to="/employees"><Users />View Employees</Link></Button>
-        <Button asChild size="lg" variant="outline" className="h-12 bg-card"><Link to="/mark-attendance"><CalendarCheck />Attendance</Link></Button>
-        <Button asChild size="lg" variant="outline" className="h-12 bg-card"><Link to="/payroll"><Receipt />Payroll</Link></Button>
+        <Button asChild size="lg" className="h-12">
+          <Link to="/employees/new">
+            <UserPlus />
+            Add Employee
+          </Link>
+        </Button>
+        <Button asChild size="lg" variant="outline" className="h-12 bg-card">
+          <Link to="/employees">
+            <Users />
+            View Employees
+          </Link>
+        </Button>
+        <Button asChild size="lg" variant="outline" className="h-12 bg-card">
+          <Link to="/mark-attendance">
+            <CalendarCheck />
+            Attendance
+          </Link>
+        </Button>
+        <Button asChild size="lg" variant="outline" className="h-12 bg-card">
+          <Link to="/payroll">
+            <Receipt />
+            Payroll
+          </Link>
+        </Button>
       </div>
 
       <div className="grid lg:grid-cols-2 gap-4 mt-5">
@@ -223,7 +402,12 @@ function Dashboard() {
                 <Bar dataKey="paid" name="Paid" fill="var(--chart-1)" radius={4} />
               </BarChart>
             </ResponsiveContainer>
-          ) : <EmptyState icon={Receipt} title={payrollDenied ? "Visible to the owner only" : "No payroll published yet"} />}
+          ) : (
+            <EmptyState
+              icon={Receipt}
+              title={payrollDenied ? "Visible to the owner only" : "No payroll published yet"}
+            />
+          )}
         </Card>
         <Card title="Today's Attendance">
           {s.attendance.slice(0, 3).some((a) => a.value > 0) ? (
@@ -232,22 +416,53 @@ function Dashboard() {
                 <XAxis dataKey="name" fontSize={12} />
                 <YAxis allowDecimals={false} fontSize={12} width={30} />
                 <Tooltip />
-                <Bar dataKey="value" name="Employees" radius={4}>{s.attendance.map((_, i) => <Cell key={i} fill={COLORS[i]} />)}</Bar>
+                <Bar dataKey="value" name="Employees" radius={4}>
+                  {s.attendance.map((_, i) => (
+                    <Cell key={i} fill={COLORS[i]} />
+                  ))}
+                </Bar>
               </BarChart>
             </ResponsiveContainer>
-          ) : <EmptyState icon={CalendarCheck} title="No attendance marked today" text={`${s.employedCount} working employees not marked yet.`} />}
+          ) : (
+            <EmptyState
+              icon={CalendarCheck}
+              title="No attendance marked today"
+              text={`${s.employedCount} working employees not marked yet.`}
+            />
+          )}
         </Card>
         <Card title="Salary Type Distribution">
           {s.types.length ? (
             <div className="flex flex-col sm:flex-row items-center gap-4">
               <ResponsiveContainer width="100%" height={200}>
-                <PieChart><Pie data={s.types} dataKey="value" nameKey="name" innerRadius={50} outerRadius={80}>{s.types.map((_, i) => <Cell key={i} fill={COLORS[i]} />)}</Pie><Tooltip /></PieChart>
+                <PieChart>
+                  <Pie
+                    data={s.types}
+                    dataKey="value"
+                    nameKey="name"
+                    innerRadius={50}
+                    outerRadius={80}
+                  >
+                    {s.types.map((_, i) => (
+                      <Cell key={i} fill={COLORS[i]} />
+                    ))}
+                  </Pie>
+                  <Tooltip />
+                </PieChart>
               </ResponsiveContainer>
               <ul className="text-sm space-y-1.5 w-full">
-                {s.types.map((t, i) => <li key={t.name} className="flex items-center gap-2"><span className="size-3 rounded-sm" style={{ background: COLORS[i] }} />{t.name}<span className="ml-auto font-semibold">{t.value}</span></li>)}
+                {s.types.map((t, i) => (
+                  <li key={t.name} className="flex items-center gap-2">
+                    <span className="size-3 rounded-sm" style={{ background: COLORS[i] }} />
+                    {t.name}
+                    <span className="ml-auto font-semibold">{t.value}</span>
+                  </li>
+                ))}
               </ul>
             </div>
-          ) : <EmptyState icon={Users} title="No working employees" />}
+          ) : (
+            <EmptyState icon={Users} title="No working employees" />
+          )}
         </Card>
         <Card title="Recent Activities">
           {!isOwner ? (
@@ -260,13 +475,25 @@ function Dashboard() {
                   <div className="min-w-0">
                     <div className="text-sm font-medium">{l.action}</div>
                     <div className="text-xs text-muted-foreground truncate">
-                      {[l.detail, l.userName, l.createdAt ? l.createdAt.toDate().toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "just now"].filter(Boolean).join(" · ")}
+                      {[
+                        l.detail,
+                        l.userName,
+                        l.createdAt
+                          ? l.createdAt
+                              .toDate()
+                              .toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })
+                          : "just now",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </div>
                   </div>
                 </li>
               ))}
             </ul>
-          ) : <EmptyState icon={Activity} title="No activity yet" />}
+          ) : (
+            <EmptyState icon={Activity} title="No activity yet" />
+          )}
         </Card>
       </div>
     </>

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { eligibleBaseSalary, eligibleDays, emergencyStatus, leaveDeduction, scheduledEmergency } from "./calc";
+import {
+  eligibleBaseSalary,
+  eligibleDays,
+  emergencyStatus,
+  leaveDeduction,
+  scheduledEmergency,
+} from "./calc";
 
 describe("salary eligibility", () => {
   it("leaving on 15th of a 30-day month gives 15000 of 30000", () => {
@@ -23,8 +29,23 @@ describe("salary eligibility", () => {
 });
 
 describe("emergency repayment", () => {
-  const adv = { id: "a", employeeId: "e", amount: 5000, monthlyRepayment: 1000, durationMonths: 5, startMonth: "2026-01", createdAt: "" };
-  const rep = (month: string) => ({ id: month, advanceId: "a", employeeId: "e", month, amount: 1000, createdAt: "" });
+  const adv = {
+    id: "a",
+    employeeId: "e",
+    amount: 5000,
+    monthlyRepayment: 1000,
+    durationMonths: 5,
+    startMonth: "2026-01",
+    createdAt: "",
+  };
+  const rep = (month: string) => ({
+    id: month,
+    advanceId: "a",
+    employeeId: "e",
+    month,
+    amount: 1000,
+    createdAt: "",
+  });
   it("after two repayments outstanding is 3000", () => {
     expect(emergencyStatus(adv, [rep("2026-01"), rep("2026-02")]).outstanding).toBe(3000);
   });
@@ -41,15 +62,49 @@ describe("emergency repayment", () => {
 import { computePayroll, weekStart, wageDays } from "./calc";
 describe("monthly payroll", () => {
   it("30000 base, June, 1 full + 2 half leave, PF 1800, previous 500, emergency 1000", () => {
-    const r = computePayroll({ base: 30000, pf: 1800, joining: "2024-01-01", leaving: null, month: "2026-06", fullLeave: 1, halfLeave: 2, previous: 500, emergency: 1000 });
+    const r = computePayroll({
+      base: 30000,
+      pf: 1800,
+      joining: "2024-01-01",
+      leaving: null,
+      month: "2026-06",
+      fullLeave: 1,
+      halfLeave: 2,
+      previous: 500,
+      emergency: 1000,
+    });
     expect(r.leaveDeduction).toBe(2000);
     expect(r.netSalary).toBe(24700);
   });
   it("net never goes below zero", () => {
-    expect(computePayroll({ base: 3000, pf: 0, joining: "2024-01-01", leaving: null, month: "2026-06", fullLeave: 0, halfLeave: 0, previous: 9000, emergency: 0 }).netSalary).toBe(0);
+    expect(
+      computePayroll({
+        base: 3000,
+        pf: 0,
+        joining: "2024-01-01",
+        leaving: null,
+        month: "2026-06",
+        fullLeave: 0,
+        halfLeave: 0,
+        previous: 9000,
+        emergency: 0,
+      }).netSalary,
+    ).toBe(0);
   });
   it("no PF for a month with no employment", () => {
-    expect(computePayroll({ base: 30000, pf: 1800, joining: "2026-07-01", leaving: null, month: "2026-06", fullLeave: 0, halfLeave: 0, previous: 0, emergency: 0 }).pf).toBe(0);
+    expect(
+      computePayroll({
+        base: 30000,
+        pf: 1800,
+        joining: "2026-07-01",
+        leaving: null,
+        month: "2026-06",
+        fullLeave: 0,
+        halfLeave: 0,
+        previous: 0,
+        emergency: 0,
+      }).pf,
+    ).toBe(0);
   });
   it("half day counts as half a wage day", () => {
     expect(wageDays("half_day")).toBe(0.5);

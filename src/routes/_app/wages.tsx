@@ -70,7 +70,9 @@ function WagesPage() {
   const paidMap = useMemo(
     () =>
       new Map<string, boolean>(
-        wages.records.filter((r) => r.type === tab).map((r) => [r.employeeId, r.paid] as [string, boolean]),
+        wages.records
+          .filter((r) => r.type === tab)
+          .map((r) => [r.employeeId, r.paid] as [string, boolean]),
       ),
     [wages.records, tab],
   );
@@ -110,14 +112,20 @@ function WagesPage() {
 
   return (
     <>
-      <PageHeader title="Wage Management" subtitle="Wages marked by the manager. Days come from HR attendance." />
+      <PageHeader
+        title="Wage Management"
+        subtitle="Wages marked by the manager. Days come from HR attendance."
+      />
 
       <div className="mb-4 grid grid-cols-2 rounded-lg border border-border bg-card p-1">
         {(["daily", "weekly"] as const).map((t) => (
           <button
             key={t}
             onClick={() => setTab(t)}
-            className={cn("h-10 rounded-md text-sm font-semibold", tab === t ? "bg-primary text-primary-foreground" : "")}
+            className={cn(
+              "h-10 rounded-md text-sm font-semibold",
+              tab === t ? "bg-primary text-primary-foreground" : "",
+            )}
           >
             {t === "daily" ? "Daily wages" : "Weekly wages"}
           </button>
@@ -148,7 +156,9 @@ function WagesPage() {
         </p>
       )}
 
-      {error && <div className="mb-4 rounded-lg bg-danger-soft p-3 text-sm text-destructive">{error}</div>}
+      {error && (
+        <div className="mb-4 rounded-lg bg-danger-soft p-3 text-sm text-destructive">{error}</div>
+      )}
 
       <div className="mb-4 grid grid-cols-3 gap-2">
         <Stat label="Paid" value={counts.paid} />
@@ -185,8 +195,11 @@ function WagesPage() {
               <div className="mt-2 text-sm text-muted-foreground">
                 {tab === "daily" ? (
                   <>
-                    {inr(rate)}/day × {days} day = <b className="text-foreground">{inr(round2(rate * days))}</b>
-                    <span className="block text-xs">{status ? ATT_LABEL[status] : "No attendance marked"}</span>
+                    {inr(rate)}/day × {days} day ={" "}
+                    <b className="text-foreground">{inr(round2(rate * days))}</b>
+                    <span className="block text-xs">
+                      {status ? ATT_LABEL[status] : "No attendance marked"}
+                    </span>
                   </>
                 ) : (
                   <>

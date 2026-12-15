@@ -56,7 +56,12 @@ export function setLang(l: Lang) {
 
 export function useT() {
   const l = useSyncExternalStore(
-    (cb) => { listeners.add(cb); return () => { listeners.delete(cb); }; },
+    (cb) => {
+      listeners.add(cb);
+      return () => {
+        listeners.delete(cb);
+      };
+    },
     () => lang,
     () => "ta" as Lang,
   );

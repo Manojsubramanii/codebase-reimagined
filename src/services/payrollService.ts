@@ -57,8 +57,7 @@ export type PayrollRecord = {
 };
 
 export function payrollError(err: unknown) {
-  const code =
-    typeof err === "object" && err !== null && "code" in err ? String(err.code) : "";
+  const code = typeof err === "object" && err !== null && "code" in err ? String(err.code) : "";
   if (code.includes("permission-denied")) {
     return "Firestore blocked this. Only the owner can run payroll. Check your Firestore rules.";
   }
@@ -202,9 +201,12 @@ export function emergencyLinesFor(
     if (!isRecorded && month < a.startMonth) continue;
 
     const given = round2(
-      a.baseAmount + a.topUps.filter((t) => t.date.slice(0, 7) <= month).reduce((s, t) => s + t.amount, 0),
+      a.baseAmount +
+        a.topUps.filter((t) => t.date.slice(0, 7) <= month).reduce((s, t) => s + t.amount, 0),
     );
-    const paidBefore = round2(mine.filter((r) => r.month < month).reduce((s, r) => s + r.amount, 0));
+    const paidBefore = round2(
+      mine.filter((r) => r.month < month).reduce((s, r) => s + r.amount, 0),
+    );
     const owedBefore = round2(Math.max(0, given - paidBefore));
 
     const base = {

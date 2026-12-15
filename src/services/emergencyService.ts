@@ -42,8 +42,7 @@ export type RepaymentRecord = EmergencyRepayment & {
 };
 
 export function emergencyError(err: unknown) {
-  const code =
-    typeof err === "object" && err !== null && "code" in err ? String(err.code) : "";
+  const code = typeof err === "object" && err !== null && "code" in err ? String(err.code) : "";
   if (code.includes("permission-denied")) {
     return "Firestore blocked this. Only the owner can change emergency repayments. Check your Firestore rules.";
   }
@@ -113,7 +112,9 @@ export function useEmergencies() {
                   givenDate: String(v["givenDate"] ?? ""),
                   firstDeductionDate:
                     String(v["firstDeductionDate"] ?? "") || (startMonth ? `${startMonth}-01` : ""),
-                  pausedMonths: Array.isArray(v["pausedMonths"]) ? v["pausedMonths"].map(String) : [],
+                  pausedMonths: Array.isArray(v["pausedMonths"])
+                    ? v["pausedMonths"].map(String)
+                    : [],
                   createdAt: iso(v["createdAt"]),
                 };
               }),
@@ -264,9 +265,12 @@ export function emergencyDueForMonth(
     if (month < a.startMonth || a.pausedMonths.includes(month)) continue;
 
     const givenByNow = round2(
-      a.baseAmount + a.topUps.filter((t) => t.date.slice(0, 7) <= month).reduce((s, t) => s + t.amount, 0),
+      a.baseAmount +
+        a.topUps.filter((t) => t.date.slice(0, 7) <= month).reduce((s, t) => s + t.amount, 0),
     );
-    const paidBefore = round2(mine.filter((r) => r.month < month).reduce((s, r) => s + r.amount, 0));
+    const paidBefore = round2(
+      mine.filter((r) => r.month < month).reduce((s, r) => s + r.amount, 0),
+    );
     const owedBefore = round2(Math.max(0, givenByNow - paidBefore));
     if (owedBefore <= 0) continue;
     total += Math.min(a.monthlyRepayment, owedBefore);

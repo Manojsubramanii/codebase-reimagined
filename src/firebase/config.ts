@@ -1,4 +1,3 @@
-
 import { initializeApp } from "firebase/app";
 import { getAuth } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
@@ -23,7 +22,9 @@ export const storage = getStorage(app);
 
 export const analyticsPromise =
   typeof window !== "undefined" && firebaseConfig.measurementId
-    ? isSupported().then((supported) => (supported ? getAnalytics(app) : null)).catch(() => null)
+    ? isSupported()
+        .then((supported) => (supported ? getAnalytics(app) : null))
+        .catch(() => null)
     : Promise.resolve(null);
 
 export default app;

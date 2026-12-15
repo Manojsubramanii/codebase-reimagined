@@ -35,6 +35,7 @@ export type SlipData = {
   leaveLines: LeaveLine[];
   status: "draft" | "published" | "paid";
   paidOn: string | null;
+  incentive?: number;
 };
 
 // Weekly slip: same layout as the monthly slip, but the salary is never printed.
@@ -315,12 +316,22 @@ function SheetHeader({
     <div className="flex items-start justify-between border-b-2 border-black pb-3">
       <div className="brand-print">
         <div className="flex items-center gap-3">
-          <img src={blackLogo ?? logo} alt="Maayon Groups" className="h-12 w-auto shrink-0 object-contain" />
+          <img
+            src={blackLogo ?? logo}
+            alt="Maayon Groups"
+            className="h-12 w-auto shrink-0 object-contain"
+          />
           <div className="leading-tight">
-            <div className="text-xl font-bold text-black" style={{ fontFamily: "'El Messiri', serif" }}>
+            <div
+              className="text-xl font-bold text-black"
+              style={{ fontFamily: "'El Messiri', serif" }}
+            >
               Maayon Groups
             </div>
-            <div className="text-xs font-semibold text-black" style={{ fontFamily: "'Manrope', sans-serif" }}>
+            <div
+              className="text-xs font-semibold text-black"
+              style={{ fontFamily: "'Manrope', sans-serif" }}
+            >
               Krishna Traders
             </div>
           </div>
@@ -339,7 +350,17 @@ function SheetHeader({
 }
 
 // Name, phone and pay period stacked on the left
-function EmployeeInfo({ t, name, phone, period }: { t: Dict; name: string; phone: string; period: string }) {
+function EmployeeInfo({
+  t,
+  name,
+  phone,
+  period,
+}: {
+  t: Dict;
+  name: string;
+  phone: string;
+  period: string;
+}) {
   return (
     <div className="mt-4 flex flex-col items-start gap-1 text-black">
       <div>
@@ -401,7 +422,9 @@ function MainRow({
   return (
     <tr>
       <td className={td}>{label}</td>
-      <td className={`${td} text-right${bold ? " font-semibold" : ""}`}>{minus ? `− ${amount}` : amount}</td>
+      <td className={`${td} text-right${bold ? " font-semibold" : ""}`}>
+        {minus ? `− ${amount}` : amount}
+      </td>
     </tr>
   );
 }
@@ -447,7 +470,9 @@ function LeaveRows({
       <MainRow label={t.leave(full, half)} amount={inr(amount)} minus />
       {lines.length > 0 && (
         <NoteRow>
-          {lines.map((l) => `${f.date(l.date)} (${l.kind === "full" ? t.full : t.half})`).join(" · ")}
+          {lines
+            .map((l) => `${f.date(l.date)} (${l.kind === "full" ? t.full : t.half})`)
+            .join(" · ")}
         </NoteRow>
       )}
     </>
@@ -475,14 +500,28 @@ function MoneyRows({
         <NoteRow>{empty}</NoteRow>
       ) : (
         lines.map((l) => (
-          <DetailRow key={l.id} label={`${f.date(l.date)}${l.note ? ` · ${l.note}` : ""}`} amount={inr(l.amount)} />
+          <DetailRow
+            key={l.id}
+            label={`${f.date(l.date)}${l.note ? ` · ${l.note}` : ""}`}
+            amount={inr(l.amount)}
+          />
         ))
       )}
     </>
   );
 }
 
-function EmergencyRows({ t, f, total, lines }: { t: Dict; f: Fmt; total: number; lines: EmergencyLine[] }) {
+function EmergencyRows({
+  t,
+  f,
+  total,
+  lines,
+}: {
+  t: Dict;
+  f: Fmt;
+  total: number;
+  lines: EmergencyLine[];
+}) {
   return (
     <>
       <MainRow label={t.emergency} amount={inr(total)} minus />
@@ -534,26 +573,51 @@ export function Sheet({ s, lang }: { s: SlipData; lang: Lang }) {
   const last = `${s.month}-${pad2(s.monthDays)}`;
 
   const statusText =
-    s.status === "paid" ? t.paidOn(f.date(s.paidOn)) : s.status === "published" ? t.pending : t.preview;
+    s.status === "paid"
+      ? t.paidOn(f.date(s.paidOn))
+      : s.status === "published"
+        ? t.pending
+        : t.preview;
 
   return (
     <SheetFrame lang={lang}>
-      <SheetHeader t={t} title={t.payslip} subtitle={f.month(s.month)} generated={f.date(todayISO())} />
-      <EmployeeInfo t={t} name={s.name} phone={s.phone} period={`${f.date(first)} – ${f.date(last)}`} />
+      <SheetHeader
+        t={t}
+        title={t.payslip}
+        subtitle={f.month(s.month)}
+        generated={f.date(todayISO())}
+      />
+      <EmployeeInfo
+        t={t}
+        name={s.name}
+        phone={s.phone}
+        period={`${f.date(first)} – ${f.date(last)}`}
+      />
 
       {/* Earnings */}
       <AmountTable heading={t.earnings} amountLabel={t.amount} className="mt-5">
         <MainRow label={t.baseMonthly} amount={inr(s.baseSalary)} bold />
         {/* Only for a part month, where the payable amount differs from the base salary */}
         {s.eligibleDays !== s.monthDays && (
-          <MainRow label={t.partMonth(s.eligibleDays, s.monthDays)} amount={inr(s.eligibleBase)} bold />
+          <MainRow
+            label={t.partMonth(s.eligibleDays, s.monthDays)}
+            amount={inr(s.eligibleBase)}
+            bold
+          />
         )}
       </AmountTable>
 
       {/* Reduction */}
       <AmountTable heading={t.deductions} amountLabel={t.amount}>
         <MainRow label={t.pf} amount={inr(s.pf)} minus />
-        <LeaveRows t={t} f={f} full={s.fullLeave} half={s.halfLeave} amount={s.leaveDeduction} lines={s.leaveLines} />
+        <LeaveRows
+          t={t}
+          f={f}
+          full={s.fullLeave}
+          half={s.halfLeave}
+          amount={s.leaveDeduction}
+          lines={s.leaveLines}
+        />
         <MoneyRows
           f={f}
           label={t.advances}
@@ -573,7 +637,9 @@ export function Sheet({ s, lang }: { s: SlipData; lang: Lang }) {
       <TotalBox label={t.net} value={signed(s.netSalary - s.shortfall)} />
 
       {s.shortfall > 0 && (
-        <div className="mt-2 text-xs font-medium text-black">{t.shortfallNote(inr(s.shortfall))}</div>
+        <div className="mt-2 text-xs font-medium text-black">
+          {t.shortfallNote(inr(s.shortfall))}
+        </div>
       )}
       <div className="mt-2 text-xs text-neutral-600">
         {t.status}: {statusText}
@@ -601,13 +667,31 @@ export function WeeklySheet({ s, lang }: { s: WeeklySlipData; lang: Lang }) {
         subtitle={`${t.weekLabel(s.week)} · ${f.month(s.month)}`}
         generated={f.date(todayISO())}
       />
-      <EmployeeInfo t={t} name={s.name} phone={s.phone} period={`${day(s.fromDay)} – ${day(s.toDay)}`} />
+      <EmployeeInfo
+        t={t}
+        name={s.name}
+        phone={s.phone}
+        period={`${day(s.fromDay)} – ${day(s.toDay)}`}
+      />
 
       {/* Reduction */}
       <AmountTable heading={t.deductions} amountLabel={t.amount} className="mt-5">
         <MainRow label={t.pf} amount={inr(s.pf)} minus />
-        <LeaveRows t={t} f={f} full={s.fullLeave} half={s.halfLeave} amount={s.leaveDeduction} lines={s.leaveLines} />
-        <MoneyRows f={f} label={t.receivedSoFar} empty={t.noReceived} total={s.gotTotal} lines={s.gotLines} />
+        <LeaveRows
+          t={t}
+          f={f}
+          full={s.fullLeave}
+          half={s.halfLeave}
+          amount={s.leaveDeduction}
+          lines={s.leaveLines}
+        />
+        <MoneyRows
+          f={f}
+          label={t.receivedSoFar}
+          empty={t.noReceived}
+          total={s.gotTotal}
+          lines={s.gotLines}
+        />
         <EmergencyRows t={t} f={f} total={s.emergencyDeduction} lines={s.emergencyLines} />
       </AmountTable>
 
@@ -697,7 +781,9 @@ export function Payslip({
       `}</style>
 
       <div className="no-print mx-auto mb-3 flex max-w-[800px] flex-wrap items-center justify-between gap-2">
-        <span className="text-sm font-medium text-white">{count === 1 ? t.slipOne : t.slipMany(count)}</span>
+        <span className="text-sm font-medium text-white">
+          {count === 1 ? t.slipOne : t.slipMany(count)}
+        </span>
         <div className="flex flex-wrap items-center gap-2">
           {/* English / Tamil switch */}
           <div

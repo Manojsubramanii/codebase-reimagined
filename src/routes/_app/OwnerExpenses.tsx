@@ -278,15 +278,7 @@ function summarize(all: Expense[], key: string) {
 }
 
 /* "▲ 12%" / "▼ 8%" — more spending is shown in red, less in green */
-function Delta({
-  a,
-  b,
-  t,
-}: {
-  a: number;
-  b: number;
-  t: { newLabel: string; same: string };
-}) {
+function Delta({ a, b, t }: { a: number; b: number; t: { newLabel: string; same: string } }) {
   if (a <= 0 && b <= 0) return <span className="text-[#8A7A63]">—</span>;
   if (a <= 0) return <span className="font-semibold text-[#A63D40]">{t.newLabel}</span>;
   const pct = Math.round(((b - a) / a) * 100);
@@ -328,8 +320,7 @@ const M2 = "#510A06";
 const M3 = "#3B6EA5";
 const CMP_COLORS = [M1, M2, M3];
 
-const CARD =
-  "rounded-xl border border-[#E8DCC8] bg-white p-4 shadow-sm sm:p-5";
+const CARD = "rounded-xl border border-[#E8DCC8] bg-white p-4 shadow-sm sm:p-5";
 
 /* ------------------------------------------------ */
 /* DONUT CHART                                      */
@@ -367,14 +358,7 @@ function Donut({
       className="mx-auto block max-w-full"
       role="img"
     >
-      <circle
-        cx="100"
-        cy="100"
-        r={r}
-        fill="none"
-        stroke="#EDE2CE"
-        strokeWidth={22}
-      />
+      <circle cx="100" cy="100" r={r} fill="none" stroke="#EDE2CE" strokeWidth={22} />
 
       <g transform="rotate(-90 100 100)">
         {slices.map((s) => {
@@ -400,8 +384,7 @@ function Donut({
               strokeDashoffset={offset}
               opacity={dim ? 0.35 : 1}
               style={{
-                transition:
-                  "stroke-dasharray .8s ease, stroke-width .2s, opacity .2s",
+                transition: "stroke-dasharray .8s ease, stroke-width .2s, opacity .2s",
                 cursor: onPick ? "pointer" : "default",
               }}
               onClick={onPick ? () => onPick(s.key) : undefined}
@@ -410,24 +393,11 @@ function Donut({
         })}
       </g>
 
-      <text
-        x="100"
-        y="96"
-        textAnchor="middle"
-        fontSize="11"
-        fill="#8A7A63"
-      >
+      <text x="100" y="96" textAnchor="middle" fontSize="11" fill="#8A7A63">
         {centerTop}
       </text>
 
-      <text
-        x="100"
-        y="118"
-        textAnchor="middle"
-        fontSize="18"
-        fontWeight="700"
-        fill="#510A06"
-      >
+      <text x="100" y="118" textAnchor="middle" fontSize="18" fontWeight="700" fill="#510A06">
         {centerBottom}
       </text>
     </svg>
@@ -534,9 +504,7 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
       pa.setDate(pa.getDate() - 13);
 
       return {
-        rows: all.filter(
-          (e) => e.date >= iso(a) && e.date <= today
-        ),
+        rows: all.filter((e) => e.date >= iso(a) && e.date <= today),
         prevTotal: all
           .filter((e) => e.date >= iso(pa) && e.date <= iso(pb))
           .reduce((s, e) => s + e.amount, 0),
@@ -545,32 +513,18 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
     }
 
     if (range === "month") {
-      const from = iso(
-        new Date(now.getFullYear(), now.getMonth(), 1)
-      );
+      const from = iso(new Date(now.getFullYear(), now.getMonth(), 1));
 
-      const pFrom = iso(
-        new Date(now.getFullYear(), now.getMonth() - 1, 1)
-      );
+      const pFrom = iso(new Date(now.getFullYear(), now.getMonth() - 1, 1));
 
-      const lastDayPrev = new Date(
-        now.getFullYear(),
-        now.getMonth(),
-        0
-      ).getDate();
+      const lastDayPrev = new Date(now.getFullYear(), now.getMonth(), 0).getDate();
 
       const pTo = iso(
-        new Date(
-          now.getFullYear(),
-          now.getMonth() - 1,
-          Math.min(now.getDate(), lastDayPrev)
-        )
+        new Date(now.getFullYear(), now.getMonth() - 1, Math.min(now.getDate(), lastDayPrev)),
       );
 
       return {
-        rows: all.filter(
-          (e) => e.date >= from && e.date <= today
-        ),
+        rows: all.filter((e) => e.date >= from && e.date <= today),
         prevTotal: all
           .filter((e) => e.date >= pFrom && e.date <= pTo)
           .reduce((s, e) => s + e.amount, 0),
@@ -587,17 +541,11 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
 
   /* TOTALS */
 
-  const total = useMemo(
-    () => rows.reduce((s, e) => s + e.amount, 0),
-    [rows]
-  );
+  const total = useMemo(() => rows.reduce((s, e) => s + e.amount, 0), [rows]);
 
   const cashTotal = useMemo(
-    () =>
-      rows
-        .filter((e) => e.account === "cash")
-        .reduce((s, e) => s + e.amount, 0),
-    [rows]
+    () => rows.filter((e) => e.account === "cash").reduce((s, e) => s + e.amount, 0),
+    [rows],
   );
 
   const gpayTotal = total - cashTotal;
@@ -644,9 +592,7 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
       }
     } else if (range === "month") {
       for (let day = 1; day <= now.getDate(); day++) {
-        const d = iso(
-          new Date(now.getFullYear(), now.getMonth(), day)
-        );
+        const d = iso(new Date(now.getFullYear(), now.getMonth(), day));
 
         days.push({
           date: d,
@@ -669,27 +615,21 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
   const busiest = perDay.reduce<{
     date: string;
     value: number;
-  } | null>(
-    (b, d) => (d.value > (b?.value ?? 0) ? d : b),
-    null
-  );
+  } | null>((b, d) => (d.value > (b?.value ?? 0) ? d : b), null);
 
   const biggest = rows.reduce<Expense | null>(
     (b, e) => (e.amount > (b?.amount ?? 0) ? e : b),
-    null
+    null,
   );
 
   /* CATEGORY DETAILS */
 
   const detail = useMemo(
     () => (picked ? rows.filter((e) => e.category === picked) : []),
-    [rows, picked]
+    [rows, picked],
   );
 
-  const detailTotal = detail.reduce(
-    (s, e) => s + e.amount,
-    0
-  );
+  const detailTotal = detail.reduce((s, e) => s + e.amount, 0);
 
   /* WEEKDAY PATTERN (Mon..Sun) */
 
@@ -722,7 +662,7 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
 
   const topExpenses = useMemo(
     () => [...rows].sort((a, b) => b.amount - a.amount).slice(0, 5),
-    [rows]
+    [rows],
   );
 
   /* MONTH COMPARISON */
@@ -786,27 +726,17 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
 
   if (hasPrev) {
     if (prevTotal <= 0) {
-      deltaNode = (
-        <span className="text-[11px] text-[#E8DCC8]">
-          {t.noPrev}
-        </span>
-      );
+      deltaNode = <span className="text-[11px] text-[#E8DCC8]">{t.noPrev}</span>;
     } else {
-      const pct = Math.round(
-        ((total - prevTotal) / prevTotal) * 100
-      );
+      const pct = Math.round(((total - prevTotal) / prevTotal) * 100);
 
       deltaNode =
         pct === 0 ? (
-          <span className="text-[11px] text-[#E8DCC8]">
-            {t.same}
-          </span>
+          <span className="text-[11px] text-[#E8DCC8]">{t.same}</span>
         ) : (
           <span className="inline-flex flex-wrap items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-white">
             {pct > 0 ? "▲" : "▼"} {Math.abs(pct)}%
-            <span className="font-normal opacity-80">
-              {range === "7d" ? t.vsWeek : t.vsMonth}
-            </span>
+            <span className="font-normal opacity-80">{range === "7d" ? t.vsWeek : t.vsMonth}</span>
           </span>
         );
     }
@@ -826,22 +756,15 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
 
   const maxV = Math.max(1, ...perDay.map((d) => d.value));
 
-  const xAt = (i: number) =>
-    pL + (n <= 1 ? 0.5 : i / (n - 1)) * (W - pL - pR);
+  const xAt = (i: number) => pL + (n <= 1 ? 0.5 : i / (n - 1)) * (W - pL - pR);
 
-  const yAt = (v: number) =>
-    pT + (1 - v / maxV) * (H - pT - pB);
+  const yAt = (v: number) => pT + (1 - v / maxV) * (H - pT - pB);
 
   const linePath = perDay
-    .map(
-      (d, i) =>
-        `${i === 0 ? "M" : "L"}${xAt(i)},${yAt(d.value)}`
-    )
+    .map((d, i) => `${i === 0 ? "M" : "L"}${xAt(i)},${yAt(d.value)}`)
     .join(" ");
 
-  const areaPath = n
-    ? `${linePath} L${xAt(n - 1)},${H - pB} L${xAt(0)},${H - pB} Z`
-    : "";
+  const areaPath = n ? `${linePath} L${xAt(n - 1)},${H - pB} L${xAt(0)},${H - pB} Z` : "";
 
   const labelEvery = Math.max(1, Math.ceil(n / 7));
 
@@ -869,8 +792,7 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
   const cn = Math.max(...cmpList.map((x) => x.dim));
   const cMax = Math.max(1, ...cmpList.flatMap((x) => x.cum));
 
-  const cx = (i: number) =>
-    pL + (cn <= 1 ? 0.5 : i / (cn - 1)) * (W - pL - pR);
+  const cx = (i: number) => pL + (cn <= 1 ? 0.5 : i / (cn - 1)) * (W - pL - pR);
   const cy = (v: number) => pT + (1 - v / cMax) * (CH - pT - pB);
   const cumPath = (arr: number[]) =>
     arr.map((v, i) => `${i === 0 ? "M" : "L"}${cx(i)},${cy(v)}`).join(" ");
@@ -882,18 +804,13 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
   const todayNow = new Date();
   const projected =
     range === "month"
-      ? (total / Math.max(1, todayNow.getDate())) *
-        daysIn(monthKeyOf(todayNow))
+      ? (total / Math.max(1, todayNow.getDate())) * daysIn(monthKeyOf(todayNow))
       : null;
 
   const weekdayMax = Math.max(1, ...weekdayTotals);
 
   const rangeLabel =
-    range === "7d"
-      ? t.r7
-      : range === "month"
-        ? monthLabel(monthKeyOf(todayNow))
-        : t.rAll;
+    range === "7d" ? t.r7 : range === "month" ? monthLabel(monthKeyOf(todayNow)) : t.rAll;
 
   function exportPdf() {
     // Uses the browser's "Save as PDF". The file name comes from the page title.
@@ -920,9 +837,7 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
     {
       label: t.biggest,
       value: biggest ? inr(biggest.amount) : "—",
-      sub: biggest
-        ? biggest.paidTo || biggest.note || catLabel(biggest.category)
-        : "",
+      sub: biggest ? biggest.paidTo || biggest.note || catLabel(biggest.category) : "",
       color: biggest ? colorOf(biggest.category) : undefined,
     },
     {
@@ -987,7 +902,6 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
 
       {/* ================= SCREEN VIEW ================= */}
       <div className="space-y-4 pb-6 print:hidden">
-
         {/* HEADER */}
 
         <header className="flex flex-wrap items-center justify-between gap-2 pt-4">
@@ -995,9 +909,7 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
             <h2 className="text-xl font-bold tracking-tight text-[#510A06] sm:text-2xl">
               {t.title}
             </h2>
-            <p className="mt-1 text-xs text-[#8A7A63] sm:text-sm">
-              {t.subtitle}
-            </p>
+            <p className="mt-1 text-xs text-[#8A7A63] sm:text-sm">{t.subtitle}</p>
           </div>
 
           <div className="flex items-center gap-2">
@@ -1036,9 +948,7 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
                 setHover(null);
               }}
               className={`min-h-10 rounded-lg px-1.5 text-xs font-semibold transition sm:text-sm ${
-                range === k
-                  ? "bg-[#510A06] text-white shadow-sm"
-                  : "text-[#645B47] hover:bg-white"
+                range === k ? "bg-[#510A06] text-white shadow-sm" : "text-[#645B47] hover:bg-white"
               }`}
             >
               {label}
@@ -1056,9 +966,7 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
 
             <section className="relative overflow-hidden rounded-xl bg-[#510A06] p-4 text-[#FBF4E6] shadow-sm sm:p-5">
               <div className="relative z-10">
-                <p className="text-xs font-medium text-[#E8DCC8]">
-                  {t.total}
-                </p>
+                <p className="text-xs font-medium text-[#E8DCC8]">{t.total}</p>
 
                 <h1 className="mt-2 break-words text-3xl font-bold tracking-tight sm:text-4xl">
                   {inr(total)}
@@ -1078,9 +986,7 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
             {/* INSIGHTS */}
 
             <section>
-              <h3 className="mb-2.5 text-sm font-bold text-[#510A06] sm:text-base">
-                {t.insights}
-              </h3>
+              <h3 className="mb-2.5 text-sm font-bold text-[#510A06] sm:text-base">{t.insights}</h3>
 
               <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-3">
                 {insightCards.map((s) => (
@@ -1095,18 +1001,14 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
                       }}
                     />
 
-                    <p className="text-[11px] font-medium text-[#8A7A63] sm:text-xs">
-                      {s.label}
-                    </p>
+                    <p className="text-[11px] font-medium text-[#8A7A63] sm:text-xs">{s.label}</p>
 
                     <p className="mt-1.5 truncate text-sm font-bold text-[#510A06] sm:text-base">
                       {s.value}
                     </p>
 
                     {s.sub && (
-                      <p className="mt-1 truncate text-[11px] text-[#8A7A63] sm:text-xs">
-                        {s.sub}
-                      </p>
+                      <p className="mt-1 truncate text-[11px] text-[#8A7A63] sm:text-xs">{s.sub}</p>
                     )}
                   </div>
                 ))}
@@ -1116,17 +1018,12 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
             {/* ANALYTICS GRID */}
 
             <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2">
-
               {/* CATEGORY BREAKDOWN */}
 
               <section className={CARD}>
                 <div>
-                  <h3 className="text-sm font-bold text-[#510A06] sm:text-base">
-                    {t.byCategory}
-                  </h3>
-                  <p className="mt-1 text-[11px] text-[#8A7A63] sm:text-xs">
-                    {t.tapHint}
-                  </p>
+                  <h3 className="text-sm font-bold text-[#510A06] sm:text-base">{t.byCategory}</h3>
+                  <p className="mt-1 text-[11px] text-[#8A7A63] sm:text-xs">{t.tapHint}</p>
                 </div>
 
                 <div className="flex justify-center py-3">
@@ -1134,11 +1031,7 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
                     slices={byCategory}
                     total={total}
                     activeKey={picked}
-                    onPick={(k) =>
-                      setPicked(
-                        picked === k ? null : (k as ExpenseCategory)
-                      )
-                    }
+                    onPick={(k) => setPicked(picked === k ? null : (k as ExpenseCategory))}
                     centerTop={picked ? catLabel(picked) : t.allCats}
                     centerBottom={inr(picked ? detailTotal : total)}
                     ready={ready}
@@ -1149,23 +1042,15 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
                 <div className="space-y-1.5">
                   {byCategory.map((c) => {
                     const active = picked === c.key;
-                    const pct = total
-                      ? Math.round((c.value / total) * 100)
-                      : 0;
+                    const pct = total ? Math.round((c.value / total) * 100) : 0;
 
                     return (
                       <button
                         key={c.key}
                         type="button"
-                        onClick={() =>
-                          setPicked(
-                            active ? null : (c.key as ExpenseCategory)
-                          )
-                        }
+                        onClick={() => setPicked(active ? null : (c.key as ExpenseCategory))}
                         className={`w-full rounded-lg p-2 text-left transition ${
-                          active
-                            ? "bg-[#F5EBDA]"
-                            : "hover:bg-[#F5EBDA]/60"
+                          active ? "bg-[#F5EBDA]" : "hover:bg-[#F5EBDA]/60"
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
@@ -1208,13 +1093,9 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
               {/* PAYMENT BREAKDOWN */}
 
               <section className={CARD}>
-                <h3 className="text-sm font-bold text-[#510A06] sm:text-base">
-                  {t.byAccount}
-                </h3>
+                <h3 className="text-sm font-bold text-[#510A06] sm:text-base">{t.byAccount}</h3>
 
-                <p className="mt-1 text-[11px] text-[#8A7A63] sm:text-xs">
-                  {t.byAccountHint}
-                </p>
+                <p className="mt-1 text-[11px] text-[#8A7A63] sm:text-xs">{t.byAccountHint}</p>
 
                 <div className="flex flex-col items-center gap-4 py-5 sm:flex-row sm:justify-around">
                   <Donut
@@ -1259,9 +1140,7 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
                         </p>
 
                         <p className="text-[10px] text-[#8A7A63] sm:text-xs">
-                          {t.pctOfTotal(
-                            total ? Math.round((a.value / total) * 100) : 0
-                          )}
+                          {t.pctOfTotal(total ? Math.round((a.value / total) * 100) : 0)}
                         </p>
                       </div>
                     ))}
@@ -1273,18 +1152,13 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
             {/* SELECTED CATEGORY DETAILS */}
 
             {picked && (
-              <section
-                className={CARD}
-                style={{ borderTop: `3px solid ${activeColor}` }}
-              >
+              <section className={CARD} style={{ borderTop: `3px solid ${activeColor}` }}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h3 className="text-sm font-bold text-[#510A06] sm:text-base">
                       {t.detail(catLabel(picked))}
                     </h3>
-                    <p className="mt-1 text-[11px] text-[#8A7A63]">
-                      {t.records(detail.length)}
-                    </p>
+                    <p className="mt-1 text-[11px] text-[#8A7A63]">{t.records(detail.length)}</p>
                   </div>
 
                   <button
@@ -1296,16 +1170,11 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
                   </button>
                 </div>
 
-                <p className="my-3 text-xl font-bold text-[#510A06]">
-                  {inr(detailTotal)}
-                </p>
+                <p className="my-3 text-xl font-bold text-[#510A06]">{inr(detailTotal)}</p>
 
                 <div className="divide-y divide-[#EDE2CE]">
                   {detail.map((e) => (
-                    <div
-                      key={e.id}
-                      className="flex items-start justify-between gap-3 py-3"
-                    >
+                    <div key={e.id} className="flex items-start justify-between gap-3 py-3">
                       <div className="min-w-0">
                         <p className="truncate text-xs font-semibold text-[#510A06] sm:text-sm">
                           {e.note || catLabel(e.category)}
@@ -1340,13 +1209,9 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
             <section className={CARD}>
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <h3 className="text-sm font-bold text-[#510A06] sm:text-base">
-                    {t.trend}
-                  </h3>
+                  <h3 className="text-sm font-bold text-[#510A06] sm:text-base">{t.trend}</h3>
 
-                  <p className="mt-1 text-[11px] text-[#8A7A63] sm:text-xs">
-                    {t.trendHint}
-                  </p>
+                  <p className="mt-1 text-[11px] text-[#8A7A63] sm:text-xs">{t.trendHint}</p>
                 </div>
 
                 <div
@@ -1379,23 +1244,9 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
                   onPointerLeave={() => setHover(null)}
                 >
                   <defs>
-                    <linearGradient
-                      id="oe-area"
-                      x1="0"
-                      y1="0"
-                      x2="0"
-                      y2="1"
-                    >
-                      <stop
-                        offset="0%"
-                        stopColor="#510A06"
-                        stopOpacity="0.22"
-                      />
-                      <stop
-                        offset="100%"
-                        stopColor="#510A06"
-                        stopOpacity="0.01"
-                      />
+                    <linearGradient id="oe-area" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#510A06" stopOpacity="0.22" />
+                      <stop offset="100%" stopColor="#510A06" stopOpacity="0.01" />
                     </linearGradient>
                   </defs>
 
@@ -1426,9 +1277,7 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
 
                   {/* Area */}
 
-                  {n > 0 && (
-                    <path d={areaPath} fill="url(#oe-area)" />
-                  )}
+                  {n > 0 && <path d={areaPath} fill="url(#oe-area)" />}
 
                   {/* Trend line */}
 
@@ -1453,13 +1302,7 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
 
                   {n <= 14 &&
                     perDay.map((d, i) => (
-                      <circle
-                        key={d.date}
-                        cx={xAt(i)}
-                        cy={yAt(d.value)}
-                        r={3}
-                        fill="#510A06"
-                      />
+                      <circle key={d.date} cx={xAt(i)} cy={yAt(d.value)} r={3} fill="#510A06" />
                     ))}
 
                   {/* Hover marker */}
@@ -1501,7 +1344,7 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
                       >
                         {d.date.slice(8)}
                       </text>
-                    ) : null
+                    ) : null,
                   )}
                 </svg>
               </div>
@@ -1525,12 +1368,8 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
 
             <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2">
               <section className={CARD}>
-                <h3 className="text-sm font-bold text-[#510A06] sm:text-base">
-                  {t.weekday}
-                </h3>
-                <p className="mt-1 text-[11px] text-[#8A7A63] sm:text-xs">
-                  {t.weekdayHint}
-                </p>
+                <h3 className="text-sm font-bold text-[#510A06] sm:text-base">{t.weekday}</h3>
+                <p className="mt-1 text-[11px] text-[#8A7A63] sm:text-xs">{t.weekdayHint}</p>
 
                 <div className="mt-4 flex h-36 items-end gap-2">
                   {weekdayTotals.map((v, i) => {
@@ -1562,12 +1401,8 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
 
               {paidToList.length > 0 && (
                 <section className={CARD}>
-                  <h3 className="text-sm font-bold text-[#510A06] sm:text-base">
-                    {t.paidToTitle}
-                  </h3>
-                  <p className="mt-1 text-[11px] text-[#8A7A63] sm:text-xs">
-                    {t.paidToHint}
-                  </p>
+                  <h3 className="text-sm font-bold text-[#510A06] sm:text-base">{t.paidToTitle}</h3>
+                  <p className="mt-1 text-[11px] text-[#8A7A63] sm:text-xs">{t.paidToHint}</p>
 
                   <div className="mt-3 space-y-2">
                     {paidToList.slice(0, 6).map((p) => {
@@ -1577,9 +1412,7 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
                           <div className="flex items-center justify-between gap-2">
                             <span className="truncate text-xs font-medium text-[#645B47]">
                               {p.name}
-                              <span className="ml-1.5 text-[10px] text-[#8A7A63]">
-                                ×{p.count}
-                              </span>
+                              <span className="ml-1.5 text-[10px] text-[#8A7A63]">×{p.count}</span>
                             </span>
                             <span className="shrink-0 text-xs font-semibold text-[#510A06]">
                               {inr(p.total)}
@@ -1605,9 +1438,7 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
             {/* TOP 5 EXPENSES */}
 
             <section className={CARD}>
-              <h3 className="text-sm font-bold text-[#510A06] sm:text-base">
-                {t.topExpenses}
-              </h3>
+              <h3 className="text-sm font-bold text-[#510A06] sm:text-base">{t.topExpenses}</h3>
 
               <div className="mt-2 divide-y divide-[#EDE2CE]">
                 {topExpenses.map((e, i) => (
@@ -1640,12 +1471,8 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
         {/* Always visible: it uses all your data, not the period selector above. */}
 
         <section className={CARD}>
-          <h3 className="text-sm font-bold text-[#510A06] sm:text-base">
-            {t.compareTitle}
-          </h3>
-          <p className="mt-1 text-[11px] text-[#8A7A63] sm:text-xs">
-            {t.compareHint}
-          </p>
+          <h3 className="text-sm font-bold text-[#510A06] sm:text-base">{t.compareTitle}</h3>
+          <p className="mt-1 text-[11px] text-[#8A7A63] sm:text-xs">{t.compareHint}</p>
 
           <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
             {(
@@ -1657,10 +1484,7 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
             ).map(([label, value, setter, color, optional]) => (
               <div key={label}>
                 <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-[#8A7A63]">
-                  <span
-                    className="h-2.5 w-2.5 rounded-sm"
-                    style={{ background: color }}
-                  />
+                  <span className="h-2.5 w-2.5 rounded-sm" style={{ background: color }} />
                   {label}
                 </label>
                 <select
@@ -1680,9 +1504,7 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
           </div>
 
           {sameMonth ? (
-            <p className="mt-4 rounded-lg bg-[#F5EBDA] p-3 text-sm text-[#645B47]">
-              {t.sameMonth}
-            </p>
+            <p className="mt-4 rounded-lg bg-[#F5EBDA] p-3 text-sm text-[#645B47]">{t.sameMonth}</p>
           ) : (
             <>
               {/* Summary table */}
@@ -1748,9 +1570,7 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
 
               {/* Cumulative line chart */}
 
-              <h4 className="mt-5 text-xs font-bold text-[#510A06] sm:text-sm">
-                {t.cumulative}
-              </h4>
+              <h4 className="mt-5 text-xs font-bold text-[#510A06] sm:text-sm">{t.cumulative}</h4>
 
               <div className="mt-2 w-full overflow-hidden">
                 <svg
@@ -1793,7 +1613,7 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
                           fill={CMP_COLORS[i]}
                         />
                       </g>
-                    ) : null
+                    ) : null,
                   )}
 
                   {Array.from({ length: cn }, (_, i) =>
@@ -1808,7 +1628,7 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
                       >
                         {i + 1}
                       </text>
-                    ) : null
+                    ) : null,
                   )}
                 </svg>
               </div>
@@ -1816,10 +1636,7 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
               <div className="mt-1 flex flex-wrap items-center gap-4 text-[10px] text-[#8A7A63] sm:text-xs">
                 {cmpList.map((x, i) => (
                   <span key={x.key} className="flex items-center gap-1.5">
-                    <span
-                      className="h-0.5 w-5 rounded"
-                      style={{ background: CMP_COLORS[i] }}
-                    />
+                    <span className="h-0.5 w-5 rounded" style={{ background: CMP_COLORS[i] }} />
                     {monthLabel(x.key)}
                   </span>
                 ))}
@@ -1828,9 +1645,7 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
 
               {/* Category comparison */}
 
-              <h4 className="mt-5 text-xs font-bold text-[#510A06] sm:text-sm">
-                {t.catCompare}
-              </h4>
+              <h4 className="mt-5 text-xs font-bold text-[#510A06] sm:text-sm">{t.catCompare}</h4>
 
               <div className="mt-2 space-y-3">
                 {cmpCats.map((c) => {
@@ -1910,7 +1725,7 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
                       [
                         range === "7d" ? t.vsWeek : t.vsMonth,
                         `${total >= prevTotal ? "▲" : "▼"} ${Math.abs(
-                          Math.round(((total - prevTotal) / prevTotal) * 100)
+                          Math.round(((total - prevTotal) / prevTotal) * 100),
                         )}%  (${inr(prevTotal)})`,
                       ],
                     ] as [string, string][])
@@ -1919,7 +1734,9 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
             ).map(([label, value]) => (
               <tr key={label}>
                 <td className={td}>{label}</td>
-                <td className={tdR}><b>{value}</b></td>
+                <td className={tdR}>
+                  <b>{value}</b>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -2019,7 +1836,9 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
               );
             })}
             <tr>
-              <td className={td + " font-bold"} colSpan={2}>{t.grandTotal}</td>
+              <td className={td + " font-bold"} colSpan={2}>
+                {t.grandTotal}
+              </td>
               <td className={tdR + " font-bold"}>{rows.length}</td>
               <td className={tdR + " font-bold"}>100%</td>
               <td className={tdR + " font-bold"}>{inr(total)}</td>
@@ -2066,10 +1885,17 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
               ))}
             {perDay.map((d, i) =>
               i % labelEvery === 0 ? (
-                <text key={d.date} x={xAt(i)} y={H - 7} textAnchor="middle" fontSize={11} fill="#555">
+                <text
+                  key={d.date}
+                  x={xAt(i)}
+                  y={H - 7}
+                  textAnchor="middle"
+                  fontSize={11}
+                  fill="#555"
+                >
                   {d.date.slice(8)}
                 </text>
-              ) : null
+              ) : null,
             )}
           </svg>
           <p className="text-[10px]">
@@ -2084,7 +1910,9 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
             <tbody>
               {weekdayTotals.map((v, i) => (
                 <tr key={i}>
-                  <td className={td} style={{ width: "15%" }}>{t.weekdays[i]}</td>
+                  <td className={td} style={{ width: "15%" }}>
+                    {t.weekdays[i]}
+                  </td>
                   <td className={td}>
                     <div
                       style={{
@@ -2094,7 +1922,9 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
                       }}
                     />
                   </td>
-                  <td className={tdR} style={{ width: "22%" }}>{inr(v)}</td>
+                  <td className={tdR} style={{ width: "22%" }}>
+                    {inr(v)}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -2171,7 +2001,9 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
                 <tr>
                   <th className={th}>{t.metric}</th>
                   {cmpList.map((x) => (
-                    <th key={x.key} className={th + " text-right"}>{monthLabel(x.key)}</th>
+                    <th key={x.key} className={th + " text-right"}>
+                      {monthLabel(x.key)}
+                    </th>
                   ))}
                   {cmpList.slice(1).map((_x, i) => (
                     <th key={i} className={th + " text-right"}>
@@ -2194,7 +2026,9 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
                   <tr key={label}>
                     <td className={td}>{label}</td>
                     {vals.map((v, i) => (
-                      <td key={i} className={tdR}>{money ? inr(v) : v}</td>
+                      <td key={i} className={tdR}>
+                        {money ? inr(v) : v}
+                      </td>
                     ))}
                     {vals.slice(1).map((v, i) => (
                       <td key={i} className={tdR}>
@@ -2221,7 +2055,9 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
                     strokeDasharray="4 5"
                   />
                 ))}
-                <text x={pL + 2} y={pT - 3} fontSize={10} fill="#555">{inr(cMax)}</text>
+                <text x={pL + 2} y={pT - 3} fontSize={10} fill="#555">
+                  {inr(cMax)}
+                </text>
                 {cmpList.map((x, i) =>
                   x.cum.length > 0 ? (
                     <g key={x.key}>
@@ -2239,14 +2075,21 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
                         fill={CMP_COLORS[i]}
                       />
                     </g>
-                  ) : null
+                  ) : null,
                 )}
                 {Array.from({ length: cn }, (_, i) =>
                   (i + 1) % cumLabelEvery === 0 || i === 0 ? (
-                    <text key={i} x={cx(i)} y={CH - 7} textAnchor="middle" fontSize={11} fill="#555">
+                    <text
+                      key={i}
+                      x={cx(i)}
+                      y={CH - 7}
+                      textAnchor="middle"
+                      fontSize={11}
+                      fill="#555"
+                    >
                       {i + 1}
                     </text>
-                  ) : null
+                  ) : null,
                 )}
               </svg>
               <p className="text-[10px]">
@@ -2276,7 +2119,9 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
                 <tr>
                   <th className={th}>{t.categoryCol}</th>
                   {cmpList.map((x) => (
-                    <th key={x.key} className={th + " text-right"}>{monthLabel(x.key)}</th>
+                    <th key={x.key} className={th + " text-right"}>
+                      {monthLabel(x.key)}
+                    </th>
                   ))}
                   {cmpList.slice(1).map((_x, i) => (
                     <th key={i} className={th + " text-right"}>
@@ -2305,7 +2150,9 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
                         ))}
                       </td>
                       {c.vals.map((v, i) => (
-                        <td key={i} className={tdR}>{inr(v)}</td>
+                        <td key={i} className={tdR}>
+                          {inr(v)}
+                        </td>
                       ))}
                       {c.vals.slice(1).map((v, i) => (
                         <td key={i} className={tdR}>
@@ -2318,7 +2165,9 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
                 <tr>
                   <td className={td + " font-bold"}>{t.grandTotal}</td>
                   {cmpList.map((x) => (
-                    <td key={x.key} className={tdR + " font-bold"}>{inr(x.total)}</td>
+                    <td key={x.key} className={tdR + " font-bold"}>
+                      {inr(x.total)}
+                    </td>
                   ))}
                   {cmpList.slice(1).map((x, i) => (
                     <td key={i} className={tdR + " font-bold"}>
@@ -2366,7 +2215,9 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
                     </tr>
                   ))}
                   <tr>
-                    <td className={td + " font-bold"} colSpan={4}>{t.grandTotal}</td>
+                    <td className={td + " font-bold"} colSpan={4}>
+                      {t.grandTotal}
+                    </td>
                     <td className={tdR + " font-bold"}>{inr(c.value)}</td>
                   </tr>
                 </tbody>
@@ -2404,7 +2255,9 @@ function OwnerExpenses({ lang }: { lang: Lang }) {
               </tr>
             ))}
             <tr>
-              <td className={td + " font-bold"} colSpan={5}>{t.grandTotal}</td>
+              <td className={td + " font-bold"} colSpan={5}>
+                {t.grandTotal}
+              </td>
               <td className={tdR + " font-bold"}>{inr(total)}</td>
             </tr>
           </tbody>

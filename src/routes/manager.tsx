@@ -686,17 +686,12 @@ function WagesTab({ employees, t, lang }: { employees: Employee[]; t: Dict; lang
 
   // Daily tab: only daily-wage employees. Weekly tab: only weekly-wage employees.
   // Monthly-salary employees and anyone without a salary type are not listed.
-  const list = useMemo(
-    () => employees.filter((e) => e.wageType === mode),
-    [employees, mode],
-  );
+  const list = useMemo(() => employees.filter((e) => e.wageType === mode), [employees, mode]);
 
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return list;
-    return list.filter(
-      (e) => e.name.toLowerCase().includes(q) || e.role.toLowerCase().includes(q),
-    );
+    return list.filter((e) => e.name.toLowerCase().includes(q) || e.role.toLowerCase().includes(q));
   }, [list, search]);
 
   // Load what was already saved for this day / week (only this wage type)
@@ -709,11 +704,7 @@ function WagesTab({ employees, t, lang }: { employees: Employee[]; t: Dict; lang
     (async () => {
       try {
         const snap = await getDocs(
-          query(
-            collection(db, "wages"),
-            where("period", "==", period),
-            where("type", "==", mode),
-          ),
+          query(collection(db, "wages"), where("period", "==", period), where("type", "==", mode)),
         );
         const existing: Record<string, boolean> = {};
         const times: Record<string, number> = {};
@@ -771,7 +762,9 @@ function WagesTab({ employees, t, lang }: { employees: Employee[]; t: Dict; lang
       if (viewKeyRef.current === key) {
         setPaid((p) => ({ ...p, [emp.id]: value }));
         setPaidAt((p) => ({ ...p, [emp.id]: Date.now() }));
-        setToast(value ? t.paidToast(emp.name, amt !== null ? inr(amt) : null) : t.undoToast(emp.name));
+        setToast(
+          value ? t.paidToast(emp.name, amt !== null ? inr(amt) : null) : t.undoToast(emp.name),
+        );
       }
     } catch (err) {
       console.error("wages save error:", err);
@@ -806,7 +799,8 @@ function WagesTab({ employees, t, lang }: { employees: Employee[]; t: Dict; lang
           ]}
         />
         <p className="mt-2 text-sm text-[#8A7A63]">
-          {mode === "daily" ? t.today : t.thisWeek(weekLabel(lang))} · {t.paidOf(paidCount, list.length)}
+          {mode === "daily" ? t.today : t.thisWeek(weekLabel(lang))} ·{" "}
+          {t.paidOf(paidCount, list.length)}
         </p>
       </div>
 
@@ -969,9 +963,7 @@ function AdvancesTab({ employees, t }: { employees: Employee[]; t: Dict }) {
   async function loadAdvances() {
     try {
       // Only advances not yet deducted from a salary
-      const snap = await getDocs(
-        query(collection(db, "advances"), where("deducted", "==", false)),
-      );
+      const snap = await getDocs(query(collection(db, "advances"), where("deducted", "==", false)));
       const list: Advance[] = snap.docs
         .map((d) => {
           const v = d.data();
@@ -1014,7 +1006,7 @@ function AdvancesTab({ employees, t }: { employees: Employee[]; t: Dict }) {
     [advances],
   );
 
-  const selectedOutstanding = employeeId ? outstanding.get(employeeId)?.total ?? 0 : 0;
+  const selectedOutstanding = employeeId ? (outstanding.get(employeeId)?.total ?? 0) : 0;
   const selectedLimit = employeeId ? limitFor(employeeId) : 0;
   const overLimitNow =
     selectedLimit > 0 && selectedOutstanding + (Number(amount) || 0) > selectedLimit;
@@ -1124,9 +1116,7 @@ function AdvancesTab({ employees, t }: { employees: Employee[]; t: Dict }) {
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#8A7A63]">
-                {t.dateLabel}
-              </label>
+              <label className="mb-1 block text-xs font-medium text-[#8A7A63]">{t.dateLabel}</label>
               <input
                 type="date"
                 value={date}
@@ -1293,7 +1283,11 @@ function ExpensesTab({ t, lang }: { t: Dict; lang: Lang }) {
   const inputClass =
     "h-11 w-full rounded-lg border border-[#E3D5BE] bg-white px-3 text-sm outline-none focus:border-[#C2A181]";
   const errMsg = errText(error, t);
-  const dateText = now.toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" });
+  const dateText = now.toLocaleDateString(locale, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
   const timeText = now.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
 
   return (
@@ -1318,7 +1312,9 @@ function ExpensesTab({ t, lang }: { t: Dict; lang: Lang }) {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-[#8A7A63]">{t.categoryLabel}</label>
+            <label className="mb-1 block text-xs font-medium text-[#8A7A63]">
+              {t.categoryLabel}
+            </label>
             <select
               value={category}
               onChange={(e) => setCategory(e.target.value as ExpenseCategory | "")}
@@ -1347,7 +1343,9 @@ function ExpensesTab({ t, lang }: { t: Dict; lang: Lang }) {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-[#8A7A63]">{t.accountLabel}</label>
+            <label className="mb-1 block text-xs font-medium text-[#8A7A63]">
+              {t.accountLabel}
+            </label>
             <Segmented
               value={account}
               onChange={setAccount}
@@ -1369,7 +1367,9 @@ function ExpensesTab({ t, lang }: { t: Dict; lang: Lang }) {
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#8A7A63]">{t.paidToLabel}</label>
+              <label className="mb-1 block text-xs font-medium text-[#8A7A63]">
+                {t.paidToLabel}
+              </label>
               <input
                 value={paidTo}
                 onChange={(e) => setPaidTo(e.target.value)}

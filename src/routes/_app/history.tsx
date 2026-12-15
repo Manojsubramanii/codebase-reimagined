@@ -14,16 +14,27 @@ export const Route = createFileRoute("/_app/history")({
 
 type Employee = { id: string; name: string };
 type Payroll = {
-  id: string; employeeId: string; status: string;
-  month: string; paidOn?: string; netSalary: number;
+  id: string;
+  employeeId: string;
+  status: string;
+  month: string;
+  paidOn?: string;
+  netSalary: number;
 };
 type Wage = {
-  id: string; employeeId: string; amount: number;
-  date?: string; days?: number;            // daily wage
-  weekStart?: string; weekEnd?: string;    // weekly wage
+  id: string;
+  employeeId: string;
+  amount: number;
+  date?: string;
+  days?: number; // daily wage
+  weekStart?: string;
+  weekEnd?: string; // weekly wage
 };
 type Advance = {
-  id: string; employeeId: string; date: string; amount: number;
+  id: string;
+  employeeId: string;
+  date: string;
+  amount: number;
   deductedInPayrollId?: string | null;
 };
 type Row = { id: string; emp: string; date: string; kind: string; note: string; amount: number };
@@ -41,10 +52,7 @@ function HistoryPage() {
   // Payroll is owner-only in your rules, so managers get permission-denied here
   const payrollDenied = payroll.error?.code === "permission-denied";
 
-  const names = useMemo(
-    () => new Map(employees.data.map((e) => [e.id, e.name])),
-    [employees.data],
-  );
+  const names = useMemo(() => new Map(employees.data.map((e) => [e.id, e.name])), [employees.data]);
   const sortedEmployees = useMemo(
     () => [...employees.data].sort((a, b) => a.name.localeCompare(b.name)),
     [employees.data],
@@ -55,24 +63,39 @@ function HistoryPage() {
       ...payroll.data
         .filter((p) => p.status === "paid")
         .map((p) => ({
-          id: p.id, emp: p.employeeId,
+          id: p.id,
+          emp: p.employeeId,
           date: p.paidOn ?? p.month + "-01",
-          kind: "Salary", note: fmtMonth(p.month), amount: p.netSalary,
+          kind: "Salary",
+          note: fmtMonth(p.month),
+          amount: p.netSalary,
         })),
       ...wages.data.map((w) =>
         w.weekEnd
           ? {
-              id: w.id, emp: w.employeeId, date: w.weekEnd, kind: "Weekly wage",
-              note: w.weekStart ? `Week of ${fmtDate(w.weekStart)}` : "Week", amount: w.amount,
+              id: w.id,
+              emp: w.employeeId,
+              date: w.weekEnd,
+              kind: "Weekly wage",
+              note: w.weekStart ? `Week of ${fmtDate(w.weekStart)}` : "Week",
+              amount: w.amount,
             }
           : {
-              id: w.id, emp: w.employeeId, date: w.date ?? "", kind: "Daily wage",
-              note: `${w.days ?? 1} day`, amount: w.amount,
+              id: w.id,
+              emp: w.employeeId,
+              date: w.date ?? "",
+              kind: "Daily wage",
+              note: `${w.days ?? 1} day`,
+              amount: w.amount,
             },
       ),
       ...advances.data.map((a) => ({
-        id: a.id, emp: a.employeeId, date: a.date, kind: "Advance",
-        note: a.deductedInPayrollId ? "Deducted" : "Pending", amount: a.amount,
+        id: a.id,
+        emp: a.employeeId,
+        date: a.date,
+        kind: "Advance",
+        note: a.deductedInPayrollId ? "Deducted" : "Pending",
+        amount: a.amount,
       })),
     ];
     return all
@@ -88,9 +111,18 @@ function HistoryPage() {
       <div className="mb-4 grid grid-cols-2 gap-2 md:flex">
         <Sel value={emp} onChange={setEmp}>
           <option value="">All employees</option>
-          {sortedEmployees.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
+          {sortedEmployees.map((e) => (
+            <option key={e.id} value={e.id}>
+              {e.name}
+            </option>
+          ))}
         </Sel>
-        <Input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="h-12 bg-card" />
+        <Input
+          type="month"
+          value={month}
+          onChange={(e) => setMonth(e.target.value)}
+          className="h-12 bg-card"
+        />
       </div>
 
       {payrollDenied && (
@@ -106,10 +138,15 @@ function HistoryPage() {
       ) : (
         <div className="space-y-2">
           {rows.map((r) => (
-            <div key={`${r.kind}-${r.id}`} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3">
+            <div
+              key={`${r.kind}-${r.id}`}
+              className="flex items-center gap-3 rounded-xl border border-border bg-card p-3"
+            >
               <div className="flex-1 min-w-0">
                 <div className="font-medium truncate">{names.get(r.emp) ?? "Unknown"}</div>
-                <div className="text-xs text-muted-foreground">{fmtDate(r.date)} · {r.note}</div>
+                <div className="text-xs text-muted-foreground">
+                  {fmtDate(r.date)} · {r.note}
+                </div>
               </div>
               <Pill tone={r.kind === "Advance" ? "warn" : "ok"}>{r.kind}</Pill>
               <div className="font-semibold w-24 text-right">{inr(r.amount)}</div>

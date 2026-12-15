@@ -1,4 +1,3 @@
-
 export type UserRole = "owner" | "hr" | "manager";
 
 export interface AppUser {
