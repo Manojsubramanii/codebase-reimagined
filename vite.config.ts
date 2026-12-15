@@ -11,7 +11,8 @@ import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 
 export default defineConfig({
   nitro: {
-    preset: "node-server",
+    // Vercel sets VERCEL=1 during its builds; everywhere else keep the Node server build
+    preset: process.env["VERCEL"] ? "vercel" : "node-server",
   },
   vite: {
     server: {

@@ -14,6 +14,7 @@ import { Route as AppRouteRouteImport } from './routes/_app/route'
 import { Route as HrRouteImport } from './routes/hr'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as ManagerRouteImport } from './routes/manager'
+import { Route as WeeklyWhatsappRouteImport } from './routes/weekly-whatsapp'
 import { Route as AppOwnerExpensesRouteImport } from './routes/_app/OwnerExpenses'
 import { Route as AppAdvancesRouteImport } from './routes/_app/advances'
 import { Route as AppDashboardRouteImport } from './routes/_app/dashboard'
@@ -51,6 +52,11 @@ const LoginRoute = LoginRouteImport.update({
 const ManagerRoute = ManagerRouteImport.update({
   id: '/manager',
   path: '/manager',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WeeklyWhatsappRoute = WeeklyWhatsappRouteImport.update({
+  id: '/weekly-whatsapp',
+  path: '/weekly-whatsapp',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AppOwnerExpensesRoute = AppOwnerExpensesRouteImport.update({
@@ -129,6 +135,7 @@ export interface FileRoutesByFullPath {
   '/hr': typeof HrRoute
   '/login': typeof LoginRoute
   '/manager': typeof ManagerRoute
+  '/weekly-whatsapp': typeof WeeklyWhatsappRoute
   '/OwnerExpenses': typeof AppOwnerExpensesRoute
   '/advances': typeof AppAdvancesRoute
   '/dashboard': typeof AppDashboardRoute
@@ -149,6 +156,7 @@ export interface FileRoutesByTo {
   '/hr': typeof HrRoute
   '/login': typeof LoginRoute
   '/manager': typeof ManagerRoute
+  '/weekly-whatsapp': typeof WeeklyWhatsappRoute
   '/OwnerExpenses': typeof AppOwnerExpensesRoute
   '/advances': typeof AppAdvancesRoute
   '/dashboard': typeof AppDashboardRoute
@@ -171,6 +179,7 @@ export interface FileRoutesById {
   '/hr': typeof HrRoute
   '/login': typeof LoginRoute
   '/manager': typeof ManagerRoute
+  '/weekly-whatsapp': typeof WeeklyWhatsappRoute
   '/_app/OwnerExpenses': typeof AppOwnerExpensesRoute
   '/_app/advances': typeof AppAdvancesRoute
   '/_app/dashboard': typeof AppDashboardRoute
@@ -193,6 +202,7 @@ export interface FileRouteTypes {
     | '/hr'
     | '/login'
     | '/manager'
+    | '/weekly-whatsapp'
     | '/OwnerExpenses'
     | '/advances'
     | '/dashboard'
@@ -213,6 +223,7 @@ export interface FileRouteTypes {
     | '/hr'
     | '/login'
     | '/manager'
+    | '/weekly-whatsapp'
     | '/OwnerExpenses'
     | '/advances'
     | '/dashboard'
@@ -234,6 +245,7 @@ export interface FileRouteTypes {
     | '/hr'
     | '/login'
     | '/manager'
+    | '/weekly-whatsapp'
     | '/_app/OwnerExpenses'
     | '/_app/advances'
     | '/_app/dashboard'
@@ -256,6 +268,7 @@ export interface RootRouteChildren {
   HrRoute: typeof HrRoute
   LoginRoute: typeof LoginRoute
   ManagerRoute: typeof ManagerRoute
+  WeeklyWhatsappRoute: typeof WeeklyWhatsappRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -293,6 +306,13 @@ declare module '@tanstack/react-router' {
       path: '/manager'
       fullPath: '/manager'
       preLoaderRoute: typeof ManagerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/weekly-whatsapp': {
+      id: '/weekly-whatsapp'
+      path: '/weekly-whatsapp'
+      fullPath: '/weekly-whatsapp'
+      preLoaderRoute: typeof WeeklyWhatsappRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_app/OwnerExpenses': {
@@ -440,6 +460,7 @@ const rootRouteChildren: RootRouteChildren = {
   HrRoute: HrRoute,
   LoginRoute: LoginRoute,
   ManagerRoute: ManagerRoute,
+  WeeklyWhatsappRoute: WeeklyWhatsappRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
