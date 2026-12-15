@@ -9,6 +9,7 @@ import {
   onSnapshot,
   query,
   serverTimestamp,
+  updateDoc,
   where,
 } from "firebase/firestore";
 import { auth, db } from "../lib/firebase";
@@ -139,6 +140,10 @@ export async function addAdvance(
     givenBy: auth.currentUser?.uid ?? null,
     createdAt: serverTimestamp(),
   });
+}
+
+export async function updateAdvanceDate(id: string, date: string) {
+  await updateDoc(doc(db, "advances", id), { date });
 }
 
 export async function removeAdvance(id: string) {

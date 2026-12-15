@@ -3,6 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { onAuthStateChanged } from "firebase/auth";
 import { collection, doc, getDocs, writeBatch } from "firebase/firestore";
 import {
+  AlertTriangle,
   CalendarDays,
   CheckCircle2,
   ChevronLeft,
@@ -11,6 +12,7 @@ import {
   Search,
   XCircle,
 } from "lucide-react";
+import { findUnmarkedAttendance, weekStart, workingDatesInWeek } from "@/lib/calc";
 import { signOut } from "@/lib/db";
 import { logoutUser } from "@/services/authService";
 import {
@@ -86,6 +88,13 @@ const en = {
 
   rowSaved: "Saved",
   rowUnsaved: "Not saved yet",
+  rowUnmarked: "Unmarked",
+  unmarkedAlertTitle: "Unmarked Attendance Alert",
+  unmarkedTodayMsg: (n: number) => `${n} employee${n === 1 ? " is" : "s are"} unmarked today.`,
+  unmarkedWeekDaysLabel: "Earlier working days this week with unmarked attendance:",
+  showUnmarkedOnly: "Unmarked only",
+  showAllStaff: "Show all",
+  noUnmarkedOnDate: "All employees on this date have attendance marked.",
 
   successTitle: "Submitted successfully",
   successBody: (n: number, date: string) =>
@@ -142,6 +151,13 @@ const ta: Dict = {
 
   rowSaved: "சேமிக்கப்பட்டது",
   rowUnsaved: "இன்னும் சேமிக்கப்படவில்லை",
+  rowUnmarked: "குறிக்கப்படவில்லை",
+  unmarkedAlertTitle: "குறிக்கப்படாத வருகை அறிவிப்பு",
+  unmarkedTodayMsg: (n: number) => `இன்று ${n} ஊழியர்களுக்கு வருகை குறிக்கப்படவில்லை.`,
+  unmarkedWeekDaysLabel: "இந்த வாரத்தில் வருகை குறிக்கப்படாத முந்தைய நாட்கள்:",
+  showUnmarkedOnly: "குறிக்காதவர்கள் மட்டும்",
+  showAllStaff: "அனைவரையும் காட்டு",
+  noUnmarkedOnDate: "இந்தத் தேதியில் அனைத்து ஊழியர்களுக்கும் வருகை குறிக்கப்பட்டுள்ளது.",
 
   successTitle: "வெற்றிகரமாகச் சமர்ப்பிக்கப்பட்டது",
   successBody: (n: number, date: string) =>
@@ -393,6 +409,12 @@ function EmployeeRow({
           <p className="truncate text-xs text-[#8A7A63]">{emp.role || "—"}</p>
           {isLastDay && <p className="mt-0.5 text-xs font-medium text-amber-700">{t.lastDay}</p>}
           {isDraft && <p className="mt-0.5 text-xs font-medium text-amber-700">{t.rowUnsaved}</p>}
+          {!isDraft && !isSaved && (
+            <p className="mt-0.5 inline-flex items-center gap-1 text-xs font-semibold text-amber-700">
+              <AlertTriangle className="size-3" />
+              {t.rowUnmarked}
+            </p>
+          )}
           {isSaved && (
             <p className="mt-0.5 flex items-center gap-1 text-xs font-medium text-green-700">
               <CheckCircle2 className="size-3" />
@@ -483,8 +505,11 @@ export function AttendanceBoard({
   >(null);
   const closeResult = useCallback(() => setResult(null), []);
 
-  // Live attendance for the date on screen, from the shared attendance service
+  // Live attendance for the date on screen, and for this Mon–Sat week up to today for unmarked alerts
   const { records, error: attError } = useAttendance(day, day);
+  const currentWeekMon = useMemo(() => weekStart(today), [today]);
+  const weekAtt = useAttendance(currentWeekMon, today);
+  const [onlyUnmarked, setOnlyUnmarked] = useState(false);
 
   // Only this date's records (the list can briefly hold the previous date's while switching)
   const recordByEmp = useMemo(
@@ -498,6 +523,24 @@ export function AttendanceBoard({
 
   const statusOf = (empId: string): Status | undefined =>
     draft[empId] ?? recordByEmp.get(empId)?.status;
+
+  const weekUnmarked = useMemo(() => {
+    if (loading || employees.length === 0) return [];
+    const dates = workingDatesInWeek(currentWeekMon).filter((d) => d <= today);
+    return findUnmarkedAttendance({
+      employees: employees.map((e) => ({
+        id: e.id,
+        name: e.name,
+        joiningDate: e.joiningDate,
+        leavingDate: e.leavingDate || null,
+      })),
+      records: weekAtt.records.map((r) => ({ employeeId: r.employeeId, date: r.date })),
+      dates,
+    });
+  }, [loading, employees, weekAtt.records, currentWeekMon, today]);
+
+  const todayUnmarkedEntry = weekUnmarked.find((x) => x.date === today);
+  const earlierUnmarked = weekUnmarked.filter((x) => x.date !== today);
 
   async function loadEmployees() {
     setLoading(true);
@@ -545,10 +588,15 @@ export function AttendanceBoard({
   // Example: typing "mur" finds முருகன், முருகேசன், முரளி (works offline).
   const filtered = useMemo(() => {
     const q = search.trim();
-    if (!q) return roster;
     const lower = q.toLowerCase();
-    return roster.filter((e) => matchesName(e.name, q) || e.role.toLowerCase().includes(lower));
-  }, [roster, search]);
+    return roster.filter((e) => {
+      if (onlyUnmarked && (draft[e.id] ?? recordByEmp.get(e.id)?.status) !== undefined) {
+        return false;
+      }
+      if (!q) return true;
+      return matchesName(e.name, q) || e.role.toLowerCase().includes(lower);
+    });
+  }, [roster, search, onlyUnmarked, draft, recordByEmp]);
 
   const counts = useMemo(() => {
     const c = { full: 0, half: 0, leave: 0 };
@@ -786,6 +834,77 @@ export function AttendanceBoard({
           )}
         </div>
 
+        {/* Unmarked attendance notification (today + earlier Mon–Sat days this week) */}
+        {(todayUnmarkedEntry || earlierUnmarked.length > 0) && (
+          <div
+            role="alert"
+            className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-amber-950"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-semibold text-sm">
+                <AlertTriangle className="size-4 shrink-0 text-amber-700" />
+                <span>{t.unmarkedAlertTitle}</span>
+              </div>
+              {counts.unmarked > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setOnlyUnmarked((v) => !v)}
+                  className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
+                    onlyUnmarked
+                      ? "border-[#510A06] bg-[#510A06] text-white"
+                      : "border-amber-300 bg-white text-amber-900 hover:bg-amber-100"
+                  }`}
+                >
+                  {onlyUnmarked ? t.showAllStaff : `${t.showUnmarkedOnly} (${counts.unmarked})`}
+                </button>
+              )}
+            </div>
+            {todayUnmarkedEntry && (
+              <p className="mt-1.5 text-xs">
+                {t.unmarkedTodayMsg(todayUnmarkedEntry.unmarked.length)}{" "}
+                <span className="font-medium">
+                  (
+                  {todayUnmarkedEntry.unmarked
+                    .slice(0, 4)
+                    .map((u) => u.name)
+                    .join(", ")}
+                  {todayUnmarkedEntry.unmarked.length > 4
+                    ? ` +${todayUnmarkedEntry.unmarked.length - 4}`
+                    : ""}
+                  )
+                </span>
+              </p>
+            )}
+            {earlierUnmarked.length > 0 && (
+              <div className="mt-2">
+                <p className="text-xs text-amber-900">{t.unmarkedWeekDaysLabel}</p>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {earlierUnmarked.map((item) => {
+                    const label = parseISO(item.date).toLocaleDateString(
+                      lang === "ta" ? "ta-IN" : "en-IN",
+                      { weekday: "short", day: "numeric", month: "short" },
+                    );
+                    return (
+                      <button
+                        key={item.date}
+                        type="button"
+                        onClick={() => goToDate(item.date)}
+                        className={`rounded-md border px-2 py-1 text-xs font-semibold transition ${
+                          day === item.date
+                            ? "border-[#510A06] bg-[#510A06] text-white"
+                            : "border-amber-300 bg-white text-amber-900 hover:bg-amber-100"
+                        }`}
+                      >
+                        {label} ({item.unmarked.length})
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Summary */}
         <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
           {summary.map((s) => (
@@ -840,7 +959,7 @@ export function AttendanceBoard({
 
           {!loading && roster.length > 0 && filtered.length === 0 && (
             <li className="rounded-xl border border-dashed border-[#E3D5BE] p-8 text-center text-sm text-[#8A7A63]">
-              {t.noMatch(search)}
+              {onlyUnmarked && !search.trim() ? t.noUnmarkedOnDate : t.noMatch(search)}
             </li>
           )}
 

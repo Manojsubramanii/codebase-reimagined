@@ -60,10 +60,10 @@ export function PayrollWeekCards({
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <CalendarDays className="size-5 text-primary" />
-          <h2 className="text-lg font-bold text-primary">Weekly Payroll (4 Saturdays)</h2>
+          <h2 className="text-lg font-bold text-primary">Weekly Pay</h2>
         </div>
         <span className="text-xs font-medium text-muted-foreground">
-          {monthLabel} · Week 1 starts Day 1 → Saturday · Week 4 ends Month End
+          {monthLabel} · Day 1 → Saturday · Sundays excluded
         </span>
       </div>
 
@@ -72,7 +72,12 @@ export function PayrollWeekCards({
           const isSelected = selectedWeek === w.week;
           const fromStr = fmtDate(`${month}-${pad2(w.fromDay)}`).replace(/\s+\d{4}$/, "");
           const toStr = fmtDate(`${month}-${pad2(w.toDay)}`).replace(/\s+\d{4}$/, "");
-          const dayCount = Math.max(1, w.toDay - w.fromDay + 1);
+          const [yy, mm] = month.split("-").map(Number) as [number, number];
+          let dayCount = 0;
+          for (let d = w.fromDay; d <= w.toDay; d++) {
+            if (new Date(Date.UTC(yy, mm - 1, d)).getUTCDay() !== 0) dayCount++;
+          }
+          dayCount = Math.max(1, dayCount);
           const dayLabel = `${dayCount} ${dayCount === 1 ? "day" : "days"}`;
 
           return (

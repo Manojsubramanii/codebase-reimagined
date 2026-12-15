@@ -4,7 +4,7 @@ import { Search, Wallet } from "lucide-react";
 import { PageHeader, EmptyState } from "@/components/AppShell";
 import { Panel, Pill, pageHead } from "@/components/ui-bits";
 import { Input } from "@/components/ui/input";
-import { fmtDate, inr } from "@/lib/calc";
+import { computeDailyWage, computeWeeklyWage, fmtDate, inr, saturdayOfWeek } from "@/lib/calc";
 import { cn } from "@/lib/utils";
 import { useEmployees } from "@/services/employeeService";
 import { useAttendance, type AttStatus } from "@/services/attendanceService";
@@ -26,21 +26,18 @@ function parse(iso: string) {
   return new Date(y, m - 1, d);
 }
 const todayISO = () => toISO(new Date());
-function plusDays(iso: string, n: number) {
-  const d = parse(iso);
-  d.setDate(d.getDate() + n);
-  return toISO(d);
-}
-// Weeks run Monday to Sunday, the same as the manager page
+// Working weeks run Monday to Saturday (6 days, Saturday payday, Sunday holiday)
 function mondayOf(iso: string) {
   const d = parse(iso);
   d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
   return toISO(d);
 }
 
-const DAYS: Record<AttStatus, number> = { full: 1, half: 0.5, leave: 0 };
-const ATT_LABEL: Record<AttStatus, string> = { full: "Full day", half: "Half day", leave: "Leave" };
-const round2 = (n: number) => Math.round(n * 100) / 100;
+const ATT_LABEL: Record<AttStatus, string> = {
+  full: "Full day",
+  half: "Half day",
+  leave: "Absent (Leave)",
+};
 
 function Stat({ label, value }: { label: string; value: React.ReactNode }) {
   return (
@@ -57,23 +54,19 @@ function WagesPage() {
   const [date, setDate] = useState(todayISO());
   const [search, setSearch] = useState("");
 
+  const today = todayISO();
   const ws = mondayOf(date);
-  const we = plusDays(ws, 6);
+  const sat = saturdayOfWeek(ws);
   const from = tab === "daily" ? date : ws;
-  const to = tab === "daily" ? date : we;
+  const to = tab === "daily" ? date : sat;
   const period = tab === "daily" ? date : ws;
 
   const wages = useWages(period);
   const att = useAttendance(from, to);
   const error = empError || wages.error || att.error;
 
-  const paidMap = useMemo(
-    () =>
-      new Map<string, boolean>(
-        wages.records
-          .filter((r) => r.type === tab)
-          .map((r) => [r.employeeId, r.paid] as [string, boolean]),
-      ),
+  const wageMap = useMemo(
+    () => new Map(wages.records.filter((r) => r.type === tab).map((r) => [r.employeeId, r])),
     [wages.records, tab],
   );
 
@@ -93,10 +86,47 @@ function WagesPage() {
       .map((rec) => {
         const rate = (tab === "daily" ? rec.settings?.dailyRate : rec.settings?.weeklyRate) ?? 0;
         const mine = att.records.filter((r) => r.employeeId === rec.employee.id);
-        const days = mine.reduce((t, r) => t + DAYS[r.status], 0);
-        return { rec, rate, days, status: mine[0]?.status, paid: paidMap.get(rec.employee.id) };
+        const wRec = wageMap.get(rec.employee.id);
+
+        if (tab === "weekly") {
+          const wk = computeWeeklyWage({
+            weeklyRate: rate,
+            joiningDate: rec.employee.joiningDate,
+            leavingDate: rec.employee.leavingDate,
+            weekStart: ws,
+            today,
+            records: mine.map((r) => ({ date: r.date, status: r.status })),
+          });
+          return {
+            rec,
+            rate,
+            payable: wk.payable,
+            deduction: wk.deduction,
+            workedDays: wk.workedDays,
+            absentDays: wk.absentDays,
+            halfDays: wk.halfDays,
+            unmarkedCount: wk.unmarkedDates.length,
+            status: undefined as AttStatus | undefined,
+            paid: wRec?.paid,
+          };
+        }
+
+        const status = mine[0]?.status;
+        const dy = computeDailyWage(rate, status);
+        return {
+          rec,
+          rate,
+          payable: dy.payable,
+          deduction: dy.deduction,
+          workedDays: dy.worked,
+          absentDays: status === "leave" ? 1 : 0,
+          halfDays: status === "half" ? 1 : 0,
+          unmarkedCount: dy.unmarked ? 1 : 0,
+          status,
+          paid: wRec?.paid,
+        };
       });
-  }, [items, tab, from, to, search, att.records, paidMap]);
+  }, [items, tab, from, to, ws, today, search, att.records, wageMap]);
 
   const counts = useMemo(() => {
     let paid = 0;
@@ -114,7 +144,7 @@ function WagesPage() {
     <>
       <PageHeader
         title="Wage Management"
-        subtitle="Wages marked by the manager. Days come from HR attendance."
+        subtitle="Wages marked by the manager. Weekly wages run Mon–Sat (Saturday payday) with absent deductions."
       />
 
       <div className="mb-4 grid grid-cols-2 rounded-lg border border-border bg-card p-1">
@@ -152,7 +182,7 @@ function WagesPage() {
       </div>
       {tab === "weekly" && (
         <p className="-mt-2 mb-4 text-sm text-muted-foreground">
-          Week: {fmtDate(ws)} – {fmtDate(we)}
+          Week (Mon–Sat): {fmtDate(ws)} – {fmtDate(sat)} · Saturday payday (Sunday holiday)
         </p>
       )}
 
@@ -176,34 +206,52 @@ function WagesPage() {
         />
       ) : (
         <div className="space-y-2">
-          {rows.map(({ rec, rate, days, status, paid }) => (
-            <Panel key={rec.employee.id}>
+          {rows.map((r) => (
+            <Panel key={r.rec.employee.id}>
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="truncate font-semibold">{rec.employee.name}</div>
-                  <div className="truncate text-xs text-muted-foreground">{rec.role || "—"}</div>
+                  <div className="truncate font-semibold">{r.rec.employee.name}</div>
+                  <div className="truncate text-xs text-muted-foreground">{r.rec.role || "—"}</div>
                 </div>
-                {paid === true ? (
-                  <Pill tone="ok">Paid</Pill>
-                ) : paid === false ? (
-                  <Pill tone="warn">Not paid</Pill>
-                ) : (
-                  <Pill tone="muted">Not marked</Pill>
-                )}
+                <div className="flex items-center gap-1.5">
+                  {r.unmarkedCount > 0 && (
+                    <Pill tone="warn">
+                      {tab === "weekly" ? `${r.unmarkedCount}d unmarked` : "Attendance unmarked"}
+                    </Pill>
+                  )}
+                  {r.paid === true ? (
+                    <Pill tone="ok">Paid</Pill>
+                  ) : r.paid === false ? (
+                    <Pill tone="warn">Not paid</Pill>
+                  ) : (
+                    <Pill tone="muted">Not marked</Pill>
+                  )}
+                </div>
               </div>
 
               <div className="mt-2 text-sm text-muted-foreground">
                 {tab === "daily" ? (
                   <>
-                    {inr(rate)}/day × {days} day ={" "}
-                    <b className="text-foreground">{inr(round2(rate * days))}</b>
+                    {inr(r.rate)}/day · Payable: <b className="text-foreground">{inr(r.payable)}</b>
+                    {r.deduction > 0 && (
+                      <span className="ml-2 text-xs text-amber-700">(-{inr(r.deduction)})</span>
+                    )}
                     <span className="block text-xs">
-                      {status ? ATT_LABEL[status] : "No attendance marked"}
+                      {r.status ? ATT_LABEL[r.status] : "No attendance marked"}
                     </span>
                   </>
                 ) : (
                   <>
-                    {inr(rate)}/week · {days} days worked this week
+                    {inr(r.rate)}/week · {r.workedDays}/6 days worked
+                    {r.deduction > 0 && (
+                      <span className="text-amber-700">
+                        {" "}
+                        · {r.absentDays > 0 ? `${r.absentDays}d absent` : ""}
+                        {r.absentDays > 0 && r.halfDays > 0 ? ", " : ""}
+                        {r.halfDays > 0 ? `${r.halfDays} half` : ""} (-{inr(r.deduction)})
+                      </span>
+                    )}{" "}
+                    · Payable: <b className="text-foreground">{inr(r.payable)}</b>
                   </>
                 )}
               </div>

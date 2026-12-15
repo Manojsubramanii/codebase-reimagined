@@ -1,52 +1,79 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { Check, CheckCircle2, ExternalLink, MessageCircle, RotateCcw, Send } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import type { WeeklyRangeSlipData } from "@/components/Payslip";
 import { pageHead } from "@/components/ui-bits";
 import { Button } from "@/components/ui/button";
 import { getAllowedAccess } from "@/lib/authAllowlist";
 import {
+  DEFAULT_SUNDAY_POLICY,
+  computeWeeklyRangePayroll,
   daysInMonth,
   fmtDate,
   fmtMonth,
   fourWeekRange,
   inr,
+  isFirstWeekRange,
+  monToSunWeek,
+  prevMonth,
   resolveEmployeeBaseSalary,
+  round2,
   thisMonth,
+  todayISO,
 } from "@/lib/calc";
 import { currentUser } from "@/lib/db";
 import type { Lang } from "@/lib/payslipLabels";
 import { useAuth } from "@/lib/useAuth";
 import { computeWeeklyDeductionCalc } from "@/lib/weeklySlips";
-import { readWeeklyWaHandoff } from "@/lib/weeklyWaHandoff";
-import { buildWhatsAppUrl, formatWeeklyDeductionWhatsApp } from "@/lib/whatsapp";
+import { readWeeklyRangeWaHandoff, readWeeklyWaHandoff } from "@/lib/weeklyWaHandoff";
+import {
+  buildWhatsAppUrl,
+  formatWeeklyDeductionWhatsApp,
+  formatWeeklyRangeWhatsApp,
+} from "@/lib/whatsapp";
 import { useAdvances } from "@/services/advanceService";
 import { useAttendance } from "@/services/attendanceService";
 import { useEmergencies } from "@/services/emergencyService";
 import { useEmployees } from "@/services/employeeService";
-import { usePayroll, type PayrollRecord } from "@/services/payrollService";
+import {
+  emergencyLinesForRange,
+  usePayroll,
+  useWeeklyRangePayroll,
+  weeklyRangeKey,
+  type PayrollRecord,
+  type WeeklyRangePayrollRecord,
+} from "@/services/payrollService";
 
 type SearchParams = {
+  start?: string;
+  end?: string;
   month?: string;
   week?: number;
   lang?: Lang;
   emp?: string;
 };
 
+const ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
+
 export const Route = createFileRoute("/weekly-whatsapp")({
   ssr: false,
   validateSearch: (search: Record<string, unknown>): SearchParams => {
+    const rawStart = typeof search["start"] === "string" ? search["start"] : undefined;
+    const rawEnd = typeof search["end"] === "string" ? search["end"] : undefined;
     const rawMonth = typeof search["month"] === "string" ? search["month"] : undefined;
     const rawWeek = Number(search["week"]);
     const rawLang = search["lang"] === "ta" ? "ta" : "en";
     const rawEmp = typeof search["emp"] === "string" ? search["emp"] : undefined;
     return {
+      ...(rawStart && ISO_RE.test(rawStart) ? { start: rawStart } : {}),
+      ...(rawEnd && ISO_RE.test(rawEnd) ? { end: rawEnd } : {}),
       month: rawMonth && /^\d{4}-\d{2}$/.test(rawMonth) ? rawMonth : thisMonth(),
       week: rawWeek >= 1 && rawWeek <= 4 ? rawWeek : 1,
       lang: rawLang,
       ...(rawEmp ? { emp: rawEmp } : {}),
     };
   },
-  head: pageHead("Weekly WhatsApp Sender", "Send weekly deduction payslips on WhatsApp."),
+  head: pageHead("Weekly WhatsApp Sender", "Send weekly payslips on WhatsApp."),
   component: WeeklyWhatsAppPopoutPage,
 });
 
@@ -54,6 +81,12 @@ const pad2 = (n: number) => String(n).padStart(2, "0");
 
 function WeeklyWhatsAppPopoutPage() {
   const search = Route.useSearch();
+  const isRangeMode = Boolean(search.start && search.end);
+  const fallbackWeek = monToSunWeek(todayISO());
+  const startDate = search.start ?? fallbackWeek.start;
+  const endDate = search.end ?? fallbackWeek.end;
+  const rangeKey = weeklyRangeKey(startDate, endDate);
+
   const month = search.month || thisMonth();
   const [week, setWeek] = useState<number>(search.week ?? 1);
   const [msgLang, setMsgLang] = useState<Lang>(search.lang ?? "en");
@@ -62,7 +95,7 @@ function WeeklyWhatsAppPopoutPage() {
   useEffect(() => {
     setWeek(search.week ?? 1);
     setSentIds({});
-  }, [search.week, month]);
+  }, [search.week, month, rangeKey]);
 
   useEffect(() => {
     if (search.lang) setMsgLang(search.lang);
@@ -71,12 +104,14 @@ function WeeklyWhatsAppPopoutPage() {
   const localUser = currentUser();
   const { user: fbUser, role: fbRole, ready: authReady } = useAuth();
   const handoff = useMemo(() => readWeeklyWaHandoff(month), [month]);
+  const rangeHandoff = useMemo(() => readWeeklyRangeWaHandoff(rangeKey), [rangeKey]);
   const allowedOwner =
     Boolean(localUser?.roles.includes("owner")) ||
     fbRole === "owner" ||
     getAllowedAccess(fbUser?.email)?.role === "owner";
 
-  const canUseHandoff = !allowedOwner && authReady && Boolean(handoff);
+  const canUseHandoff =
+    !allowedOwner && authReady && (isRangeMode ? Boolean(rangeHandoff) : Boolean(handoff));
   const authorized = allowedOwner || canUseHandoff;
 
   const [y, m] = month.split("-").map(Number) as [number, number];
@@ -84,13 +119,23 @@ function WeeklyWhatsAppPopoutPage() {
   const monthStart = `${month}-01`;
   const monthEnd = `${month}-${pad2(dim)}`;
 
+  const attStart = isRangeMode ? startDate : monthStart;
+  const attEnd = isRangeMode ? endDate : monthEnd;
+
   const { all: empItems, loading: empLoading } = useEmployees();
   const adv = useAdvances();
   const emg = useEmergencies();
-  const att = useAttendance(monthStart, monthEnd);
+  const att = useAttendance(attStart, attEnd);
   const pay = usePayroll(month);
+  const prevWeeklyPay = usePayroll(prevMonth(startDate.slice(0, 7)));
+  const weeklyRangePay = useWeeklyRangePayroll(isRangeMode ? rangeKey : "");
 
-  const liveReady = !empLoading && !adv.loading && !emg.loading && !att.loading && !pay.loading;
+  const liveReady =
+    !empLoading &&
+    !adv.loading &&
+    !emg.loading &&
+    !att.loading &&
+    (isRangeMode ? !prevWeeklyPay.loading && !weeklyRangePay.loading : !pay.loading);
   const ready = allowedOwner ? liveReady : canUseHandoff;
 
   const savedMap = useMemo(
@@ -99,6 +144,36 @@ function WeeklyWhatsAppPopoutPage() {
         pay.records.map((r) => [r.employeeId, r] as [string, PayrollRecord]),
       ),
     [pay.records],
+  );
+
+  const rangeCarryMap = useMemo(
+    () =>
+      new Map<string, number>(
+        prevWeeklyPay.records.map((r) => [r.employeeId, r.shortfall] as [string, number]),
+      ),
+    [prevWeeklyPay.records],
+  );
+
+  const savedRangeMap = useMemo(
+    () =>
+      new Map<string, WeeklyRangePayrollRecord>(
+        weeklyRangePay.records.map((r) => [r.employeeId, r] as [string, WeeklyRangePayrollRecord]),
+      ),
+    [weeklyRangePay.records],
+  );
+
+  const rangeEmps = useMemo(
+    () =>
+      empItems
+        .filter(({ employee: e, settings: s }) => {
+          if (!s?.monthlyBase) return false;
+          if (search.emp && e.id !== search.emp) return false;
+          const activeFrom = !e.joiningDate || e.joiningDate <= endDate;
+          const activeTo = !e.leavingDate || e.leavingDate >= startDate;
+          return activeFrom && activeTo;
+        })
+        .sort((a, b) => a.employee.name.localeCompare(b.employee.name)),
+    [empItems, search.emp, startDate, endDate],
   );
 
   const emps = useMemo(
@@ -118,6 +193,125 @@ function WeeklyWhatsAppPopoutPage() {
   );
 
   const items = useMemo(() => {
+    if (isRangeMode) {
+      if (rangeHandoff) {
+        return rangeHandoff.items
+          .filter((entry) => !search.emp || entry.employeeId === search.emp)
+          .map((entry) => {
+            const msg = formatWeeklyRangeWhatsApp(entry.slip, msgLang);
+            const href = buildWhatsAppUrl(entry.slip.phone, msg);
+            return {
+              employeeId: entry.employeeId,
+              name: entry.slip.name,
+              phone: entry.slip.phone,
+              amountLabel: `Net ${inr(entry.slip.netPayable)}`,
+              msg,
+              href,
+            };
+          });
+      }
+
+      if (allowedOwner && empItems.length > 0) {
+        const isFirstWeek = isFirstWeekRange(startDate, endDate);
+        return rangeEmps.map((rec) => {
+          const saved = savedRangeMap.get(rec.employee.id);
+          const policy = saved
+            ? {
+                mode: saved.sundayPolicyMode,
+                multiplier: saved.sundayMultiplier,
+                fixedAmount: saved.sundayFixedAmount,
+              }
+            : DEFAULT_SUNDAY_POLICY;
+          const advInRange = adv.records
+            .filter(
+              (a) => a.employeeId === rec.employee.id && a.date >= startDate && a.date <= endDate,
+            )
+            .sort((a, b) => a.date.localeCompare(b.date))
+            .map((a) => ({ id: a.id, date: a.date, amount: a.amount, note: a.note }));
+          const advDed =
+            saved?.status === "paid"
+              ? saved.advancesDeduction
+              : round2(advInRange.reduce((s, a) => s + a.amount, 0));
+          const emergencyLines = emergencyLinesForRange(
+            emg.advances,
+            emg.repayments,
+            rec.employee.id,
+            startDate,
+            endDate,
+          );
+          const emergencyDeduction =
+            saved?.status === "paid"
+              ? saved.emergencyDeduction
+              : round2(emergencyLines.reduce((s, l) => s + l.amount, 0));
+          const pfDeduction =
+            saved?.status === "paid"
+              ? saved.pfDeduction
+              : isFirstWeek && rec.settings?.pfApplicable
+                ? (rec.settings.pfAmount ?? 0)
+                : 0;
+          const empAtt = att.records
+            .filter((r) => r.employeeId === rec.employee.id)
+            .map((r) => ({ date: r.date, status: r.status }));
+          const carryForward =
+            saved?.status === "paid"
+              ? saved.carryIn
+              : isFirstWeek
+                ? (rangeCarryMap.get(rec.employee.id) ?? 0)
+                : 0;
+          const calc = computeWeeklyRangePayroll({
+            monthlyBase: rec.settings?.monthlyBase ?? 0,
+            joiningDate: rec.employee.joiningDate,
+            leavingDate: rec.employee.leavingDate,
+            startDate,
+            endDate,
+            records: empAtt,
+            sundayPolicy: policy,
+            incentive: saved?.incentive ?? 0,
+            pfDeduction,
+            carryForward,
+            emergencyDeduction,
+            advancesDeduction: advDed,
+          });
+          const slip: WeeklyRangeSlipData = {
+            startDate: calc.startDate,
+            endDate: calc.endDate,
+            name: rec.employee.name,
+            role: rec.role,
+            phone: rec.employee.phone,
+            monSatWorkedUnits: calc.monSatWorkedUnits,
+            monSatTotalDays: calc.monSatTotalDays,
+            regularPay: calc.regularPay,
+            sundayWorkedUnits: calc.sundayWorkedUnits,
+            sundayPay: calc.sundayPay,
+            sundayPolicyLabel:
+              policy.mode === "fixed" ? `${inr(policy.fixedAmount)}/day` : `${policy.multiplier}×`,
+            incentive: calc.incentive,
+            pfDeduction: calc.pfDeduction,
+            carryIn: calc.carryForward,
+            emergencyLines,
+            emergencyDeduction: calc.emergencyDeduction,
+            advanceLines: advInRange,
+            advancesDeduction: calc.advancesDeduction,
+            netPayable: calc.netPayable,
+            shortfall: calc.shortfall,
+            status: saved ? saved.status : "draft",
+            paidOn: saved?.paidOn ?? null,
+          };
+          const msg = formatWeeklyRangeWhatsApp(slip, msgLang);
+          const href = buildWhatsAppUrl(slip.phone, msg);
+          return {
+            employeeId: rec.employee.id,
+            name: slip.name,
+            phone: slip.phone,
+            amountLabel: `Net ${inr(slip.netPayable)}`,
+            msg,
+            href,
+          };
+        });
+      }
+      return [];
+    }
+
     if (allowedOwner && empItems.length > 0) {
       return emps
         .map((rec) => ({
@@ -138,7 +332,14 @@ function WeeklyWhatsAppPopoutPage() {
         .map(({ employeeId, calc }) => {
           const msg = formatWeeklyDeductionWhatsApp(calc.slip, msgLang);
           const href = buildWhatsAppUrl(calc.slip.phone, msg);
-          return { employeeId, slip: calc.slip, msg, href };
+          return {
+            employeeId,
+            name: calc.slip.name,
+            phone: calc.slip.phone,
+            amountLabel: `Total deductions ${inr(calc.slip.total)}`,
+            msg,
+            href,
+          };
         });
     }
 
@@ -148,17 +349,31 @@ function WeeklyWhatsAppPopoutPage() {
       .map((entry) => {
         const msg = formatWeeklyDeductionWhatsApp(entry.slip, msgLang);
         const href = buildWhatsAppUrl(entry.slip.phone, msg);
-        return { employeeId: entry.employeeId, slip: entry.slip, msg, href };
+        return {
+          employeeId: entry.employeeId,
+          name: entry.slip.name,
+          phone: entry.slip.phone,
+          amountLabel: `Total deductions ${inr(entry.slip.total)}`,
+          msg,
+          href,
+        };
       });
   }, [
+    isRangeMode,
+    rangeHandoff,
     allowedOwner,
     empItems.length,
+    rangeEmps,
+    rangeCarryMap,
+    savedRangeMap,
+    adv.records,
+    att.records,
+    startDate,
+    endDate,
     emps,
     month,
     dim,
     week,
-    att.records,
-    adv.records,
     emg.advances,
     emg.repayments,
     savedMap,
@@ -219,11 +434,15 @@ function WeeklyWhatsAppPopoutPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="flex items-center gap-2 text-lg font-bold text-primary">
                   <MessageCircle className="size-5 text-emerald-600" />
-                  WhatsApp · Week {week} ({fmtMonth(month)})
+                  {isRangeMode
+                    ? `WhatsApp · ${fmtDate(startDate)} – ${fmtDate(endDate)}`
+                    : `WhatsApp · Week ${week} (${fmtMonth(month)})`}
                 </h1>
-                <span className="inline-flex items-center rounded border border-amber-300 bg-amber-100/90 px-2 py-0.5 text-xs font-bold text-amber-950 tabular-nums">
-                  {wrFromStr} – {wrToStr} ({wrDays} {wrDays === 1 ? "day" : "days"})
-                </span>
+                {!isRangeMode && (
+                  <span className="text-xs font-medium text-muted-foreground tabular-nums">
+                    {wrFromStr} – {wrToStr} ({wrDays} {wrDays === 1 ? "day" : "days"})
+                  </span>
+                )}
               </div>
               <p className="mt-0.5 text-xs text-muted-foreground">
                 Move this separate window beside WhatsApp and send each employee individually.
@@ -231,7 +450,7 @@ function WeeklyWhatsAppPopoutPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              {!search.emp && (
+              {!isRangeMode && !search.emp && (
                 <select
                   value={week}
                   onChange={(e) => {
@@ -293,9 +512,9 @@ function WeeklyWhatsAppPopoutPage() {
                 <>
                   <div className="text-xs">
                     <span className="font-semibold text-emerald-950">
-                      Next ({openedCount + 1} of {sendableItems.length}): {nextItem.slip.name}
+                      Next ({openedCount + 1} of {sendableItems.length}): {nextItem.name}
                     </span>
-                    <span className="ml-2 text-emerald-800">{nextItem.slip.phone}</span>
+                    <span className="ml-2 text-emerald-800">{nextItem.phone}</span>
                   </div>
                   <Button
                     asChild
@@ -336,15 +555,15 @@ function WeeklyWhatsAppPopoutPage() {
 
         {!ready ? (
           <div className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">
-            Loading weekly deduction payslips…
+            Loading weekly payslips…
           </div>
         ) : items.length === 0 ? (
           <div className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">
-            No active employees found for Week {week} ({fmtMonth(month)}).
+            No active employees found for this period.
           </div>
         ) : (
           <div className="space-y-3">
-            {items.map(({ employeeId, slip, msg, href }) => {
+            {items.map(({ employeeId, name, phone, amountLabel, msg, href }) => {
               const sent = sentIds[employeeId];
               return (
                 <div
@@ -353,10 +572,10 @@ function WeeklyWhatsAppPopoutPage() {
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <div className="text-sm font-semibold text-foreground">{slip.name}</div>
+                      <div className="text-sm font-semibold text-foreground">{name}</div>
                       <div className="text-xs text-muted-foreground">
-                        {slip.phone || "No phone number saved"} · Total deductions{" "}
-                        <span className="font-medium tabular-nums">{inr(slip.total)}</span>
+                        {phone || "No phone number saved"} ·{" "}
+                        <span className="font-medium tabular-nums">{amountLabel}</span>
                       </div>
                     </div>
 

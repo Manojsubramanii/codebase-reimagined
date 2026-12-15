@@ -17,12 +17,15 @@ import {
   UserPlus,
   IndianRupee,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import logo from "@/assets/Group-3.png";
+import { findUnmarkedAttendance, todayISO } from "@/lib/calc";
 import { cn } from "@/lib/utils";
 import { currentUser, signOut, useDB } from "@/lib/db";
+import { useAttendance } from "@/services/attendanceService";
 import { logoutUser } from "@/services/authService";
+import { useEmployees } from "@/services/employeeService";
 
 type Item = { label: string; icon: typeof Users; to?: string };
 const NAV: Item[] = [
@@ -40,7 +43,15 @@ const NAV: Item[] = [
   { label: "Settings", icon: Settings, to: "/settings" },
 ];
 
-function NavList({ collapsed, onNavigate }: { collapsed?: boolean; onNavigate?: () => void }) {
+function NavList({
+  collapsed,
+  onNavigate,
+  unmarkedCount = 0,
+}: {
+  collapsed?: boolean;
+  onNavigate?: () => void;
+  unmarkedCount?: number;
+}) {
   const path = useRouterState({ select: (s) => s.location.pathname });
   return (
     <nav className="flex flex-col gap-1">
@@ -62,12 +73,19 @@ function NavList({ collapsed, onNavigate }: { collapsed?: boolean; onNavigate?: 
             </div>
           );
         const active = path.startsWith(n.to);
+        const showBadge = n.to === "/mark-attendance" && unmarkedCount > 0;
         return (
           <Link
             key={n.label}
             to={n.to}
             onClick={onNavigate}
-            title={collapsed ? n.label : undefined}
+            title={
+              collapsed
+                ? showBadge
+                  ? `${n.label} (${unmarkedCount} unmarked)`
+                  : n.label
+                : undefined
+            }
             className={cn(
               "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
               active
@@ -76,7 +94,12 @@ function NavList({ collapsed, onNavigate }: { collapsed?: boolean; onNavigate?: 
             )}
           >
             <Icon className="size-5 shrink-0" />
-            {!collapsed && n.label}
+            {!collapsed && <span className="flex-1 truncate">{n.label}</span>}
+            {!collapsed && showBadge && (
+              <span className="rounded-full bg-amber-400/90 px-2 py-0.5 text-[11px] font-bold text-amber-950 tabular-nums">
+                {unmarkedCount}
+              </span>
+            )}
           </Link>
         );
       })}
@@ -109,6 +132,25 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
   const path = useRouterState({ select: (s) => s.location.pathname });
+
+  const today = todayISO();
+  const { items: emps } = useEmployees();
+  const { records: todayAtt } = useAttendance(today, today);
+  const unmarkedTodayCount = useMemo(() => {
+    if (emps.length === 0) return 0;
+    const summary = findUnmarkedAttendance({
+      employees: emps.map((r) => ({
+        id: r.employee.id,
+        name: r.employee.name,
+        joiningDate: r.employee.joiningDate,
+        leavingDate: r.employee.leavingDate,
+      })),
+      records: todayAtt.map((a) => ({ employeeId: a.employeeId, date: a.date })),
+      dates: [today],
+    });
+    return summary[0]?.unmarked.length ?? 0;
+  }, [emps, todayAtt, today]);
+
   const logout = async () => {
     signOut();
     await logoutUser().catch(() => undefined);
@@ -142,7 +184,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </button>
         </div>
         <div className="mt-2 flex-1 overflow-y-auto">
-          <NavList collapsed={collapsed} />
+          <NavList collapsed={collapsed} unmarkedCount={unmarkedTodayCount} />
         </div>
         <button
           onClick={logout}
@@ -210,7 +252,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             </SheetTitle>
           </SheetHeader>
           <div className="px-3">
-            <NavList onNavigate={() => setOpen(false)} />
+            <NavList onNavigate={() => setOpen(false)} unmarkedCount={unmarkedTodayCount} />
           </div>
           <div className="px-3 pb-6">
             <button

@@ -42,7 +42,20 @@ import { useAuth } from "@/lib/useAuth";
 import { useCollection } from "@/lib/useCollection";
 import { useEmployees } from "@/services/employeeService";
 import { useEmergencies } from "@/services/emergencyService";
-import { emergencyStatus, inr, isEmployedOn, round2, thisMonth, todayISO } from "@/lib/calc";
+import { useAttendance } from "@/services/attendanceService";
+import { isWagePaidRecord, isWeeklyWageRecord, wageDisplayDate } from "@/services/wageService";
+import {
+  emergencyStatus,
+  findUnmarkedAttendance,
+  fmtDate,
+  inr,
+  isEmployedOn,
+  round2,
+  thisMonth,
+  todayISO,
+  weekStart,
+  workingDatesInWeek,
+} from "@/lib/calc";
 import { SALARY_TYPE_SHORT, type SalaryType } from "@/lib/types";
 
 export const Route = createFileRoute("/_app/dashboard")({
@@ -67,8 +80,24 @@ const COLORS = [
   "var(--chart-5)",
 ];
 
-type Payroll = { id: string; employeeId: string; month: string; status: string; netSalary: number };
-type Wage = { id: string; amount: number; date?: string; weekEnd?: string; status?: string };
+type Payroll = {
+  id: string;
+  employeeId: string;
+  month: string;
+  status: string;
+  netSalary: number;
+  recordKind?: string;
+};
+type Wage = {
+  id: string;
+  amount: number;
+  type?: string;
+  paid?: boolean;
+  date?: string;
+  paidDate?: string;
+  weekEnd?: string;
+  status?: string;
+};
 type Advance = { id: string; amount: number; deductedInPayrollId?: string | null };
 type Att = { id: string; employeeId: string; date: string; status?: string; type?: string };
 type Log = {
@@ -86,20 +115,6 @@ const kindOf = (a: Att): "full" | "half" | "leave" => {
   if (v.includes("leave") || v === "absent") return "leave";
   return "full";
 };
-
-/** Live attendance for one day only, so the dashboard does not download the whole history. */
-function useTodayAttendance(today: string, enabled: boolean) {
-  const [data, setData] = useState<Att[]>([]);
-  useEffect(() => {
-    if (!enabled) return;
-    return onSnapshot(
-      query(collection(db, "attendance"), where("date", "==", today)),
-      (snap) => setData(snap.docs.map((d) => ({ ...d.data(), id: d.id }) as Att)),
-      (err) => console.error("Attendance:", err),
-    );
-  }, [today, enabled]);
-  return data;
-}
 
 /** Latest activity entries (the rules allow the owner only). */
 function useRecentLogs(enabled: boolean) {
@@ -153,13 +168,14 @@ function Dashboard() {
 
   const [month, setMonth] = useState(thisMonth());
   const today = todayISO();
+  const mon = weekStart(today);
 
   const emps = useEmployees();
   const emg = useEmergencies();
   const payroll = useCollection<Payroll>("payroll");
   const wages = useCollection<Wage>("wages");
   const advances = useCollection<Advance>("advances");
-  const attendance = useTodayAttendance(today, ready);
+  const weekAtt = useAttendance(mon, today);
   const logs = useRecentLogs(ready && isOwner);
 
   // Payroll is owner-only in the rules, so other roles get permission-denied
@@ -172,7 +188,7 @@ function Dashboard() {
       employees.filter((e) => isEmployedOn(e.joiningDate, e.leavingDate, today)).map((e) => e.id),
     );
 
-    const todays = attendance.filter((a) => employed.has(a.employeeId));
+    const todays = weekAtt.records.filter((a) => a.date === today && employed.has(a.employeeId));
     let full = 0,
       half = 0,
       leave = 0;
@@ -183,6 +199,18 @@ function Dashboard() {
       else full++;
     }
 
+    const weekDates = workingDatesInWeek(mon).filter((d) => d <= today);
+    const unmarkedSummary = findUnmarkedAttendance({
+      employees: employees.map((e) => ({
+        id: e.id,
+        name: e.name,
+        joiningDate: e.joiningDate,
+        leavingDate: e.leavingDate,
+      })),
+      records: weekAtt.records.map((r) => ({ employeeId: r.employeeId, date: r.date })),
+      dates: weekDates,
+    });
+
     const monthPayroll = payroll.data.filter((p) => p.month === month && p.status !== "draft");
     const calculated = monthPayroll.reduce((t, p) => t + p.netSalary, 0);
     const paid = monthPayroll
@@ -190,9 +218,10 @@ function Dashboard() {
       .reduce((t, p) => t + p.netSalary, 0);
     const daily = wages.data
       .filter(
-        (w) => !w.weekEnd && (w.date ?? "").startsWith(month) && (w.status ?? "paid") === "paid",
+        (w) =>
+          isWagePaidRecord(w) && !isWeeklyWageRecord(w) && wageDisplayDate(w).startsWith(month),
       )
-      .reduce((t, w) => t + w.amount, 0);
+      .reduce((t, w) => t + Number(w.amount ?? 0), 0);
     const outstanding = advances.data
       .filter((a) => !a.deductedInPayrollId)
       .reduce((t, a) => t + a.amount, 0);
@@ -202,7 +231,9 @@ function Dashboard() {
         0,
       ),
     );
-    const pending = payroll.data.filter((p) => p.status === "published").length;
+    const pending = payroll.data.filter(
+      (p) => p.status === "published" && p.recordKind !== "weekly_range",
+    ).length;
     const left = employees.filter((e) => e.leavingDate && e.leavingDate < today).length;
 
     const months: { month: string; calculated: number; paid: number }[] = [];
@@ -249,16 +280,18 @@ function Dashboard() {
       types,
       attendance: attendanceBars,
       employedCount: employed.size,
+      unmarkedSummary,
     };
   }, [
     emps.items,
-    attendance,
+    weekAtt.records,
     payroll.data,
     wages.data,
     advances.data,
     emg.advances,
     emg.repayments,
     month,
+    mon,
     today,
   ]);
 
@@ -314,6 +347,39 @@ function Dashboard() {
         <p className="mb-3 text-xs text-muted-foreground">
           Salary figures are visible to owners only.
         </p>
+      )}
+
+      {s.unmarkedSummary.length > 0 && (
+        <div
+          role="alert"
+          className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-amber-950 shadow-card"
+        >
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex items-center gap-2 text-sm font-semibold">
+              <AlertTriangle className="size-4 shrink-0 text-amber-700" />
+              <span>Unmarked Attendance Notification</span>
+            </div>
+            <div className="space-y-0.5 text-xs text-amber-900">
+              {s.unmarkedSummary.map((item) => (
+                <p key={item.date}>
+                  <b>{item.date === today ? "Today" : fmtDate(item.date)}:</b>{" "}
+                  {item.unmarked.length} staff unmarked (
+                  {item.unmarked
+                    .slice(0, 4)
+                    .map((u) => u.name)
+                    .join(", ")}
+                  {item.unmarked.length > 4 ? ` +${item.unmarked.length - 4} more` : ""})
+                </p>
+              ))}
+            </div>
+          </div>
+          <Button asChild size="sm" className="shrink-0">
+            <Link to="/mark-attendance">
+              <CalendarCheck className="size-4" />
+              Mark Attendance
+            </Link>
+          </Button>
+        </div>
       )}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">

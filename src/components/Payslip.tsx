@@ -62,6 +62,31 @@ export type WeeklySlipData = {
   total: number;
 };
 
+export type WeeklyRangeSlipData = {
+  startDate: string;
+  endDate: string;
+  name: string;
+  role: string;
+  phone: string;
+  monSatWorkedUnits: number;
+  monSatTotalDays: number;
+  regularPay: number;
+  sundayWorkedUnits: number;
+  sundayPay: number;
+  sundayPolicyLabel: string;
+  incentive: number;
+  pfDeduction: number;
+  carryIn: number;
+  emergencyLines: EmergencyLine[];
+  emergencyDeduction: number;
+  advanceLines: AdvanceLine[];
+  advancesDeduction: number;
+  netPayable: number;
+  shortfall: number;
+  status: "draft" | "published" | "paid";
+  paidOn: string | null;
+};
+
 // Explicit text-black so headings never inherit a light colour from dark mode / global styles
 const th =
   "border border-neutral-300 bg-neutral-100 px-3 py-1.5 text-left text-[11px] font-semibold uppercase tracking-wide text-black";
@@ -128,6 +153,7 @@ type Dict = {
   deductions: string;
   amount: string;
   baseMonthly: string;
+  incentive: string;
   partMonth: (d: number, n: number) => string;
   pf: string;
   leave: (f: number, h: number) => string;
@@ -159,6 +185,13 @@ type Dict = {
   print: string;
   close: string;
   language: string;
+  regularWork: (worked: number, total: number) => string;
+  sundayPresent: (days: number, rule: string) => string;
+  sundayHoliday: string;
+  netWeekly: string;
+  advancesRange: string;
+  pfWeekly: string;
+  shortfallWeeklyNote: (amt: string) => string;
 };
 
 const T: Record<Lang, Dict> = {
@@ -175,6 +208,7 @@ const T: Record<Lang, Dict> = {
     deductions: "Reduction",
     amount: "Amount",
     baseMonthly: "Base monthly salary",
+    incentive: "Incentive",
     partMonth: (d, n) => `Salary for ${d} of ${n} days`,
     pf: "Deduction",
     leave: (f, h) => `Leave (${f} full day, ${h} half day)`,
@@ -207,6 +241,13 @@ const T: Record<Lang, Dict> = {
     print: "Print",
     close: "Close",
     language: "Language",
+    regularWork: (w, tot) => `Working days (${w} of ${tot} Mon–Sat days)`,
+    sundayPresent: (d, rule) => `Sunday present (${d} day · ${rule})`,
+    sundayHoliday: "Sunday (Default holiday · ₹0)",
+    netWeekly: "Net weekly pay",
+    advancesRange: "Advances in selected period",
+    pfWeekly: "PF (First week)",
+    shortfallWeeklyNote: (amt) => `Deductions exceed weekly earnings by ${amt} (shortfall)`,
   },
   ta: {
     tagline: "பணியாளர் & சம்பள மேலாண்மை",
@@ -221,6 +262,7 @@ const T: Record<Lang, Dict> = {
     deductions: "குறைப்பு",
     amount: "தொகை",
     baseMonthly: "அடிப்படை மாத சம்பளம்",
+    incentive: "ஊக்கத்தொகை",
     partMonth: (d, n) => `${n} நாட்களில் ${d} நாட்களுக்கான சம்பளம்`,
     pf: "பிடித்தம்",
     leave: (f, h) => `விடுப்பு (${f} முழு நாள், ${h} அரை நாள்)`,
@@ -253,6 +295,13 @@ const T: Record<Lang, Dict> = {
     print: "அச்சிடு",
     close: "மூடு",
     language: "மொழி",
+    regularWork: (w, tot) => `வேலை நாட்கள் (${tot} திங்கள்–சனி நாட்களில் ${w})`,
+    sundayPresent: (d, rule) => `ஞாயிறு வேலை (${d} நாள் · ${rule})`,
+    sundayHoliday: "ஞாயிறு (விடுமுறை · ₹0)",
+    netWeekly: "நிகர வார சம்பளம்",
+    advancesRange: "இந்தக் காலத்தில் பெற்ற முன்பணம்",
+    pfWeekly: "PF (முதல் வாரம்)",
+    shortfallWeeklyNote: (amt) => `வருமானத்தை விட பிடித்தம் ${amt} அதிகம் (பற்றாக்குறை)`,
   },
 };
 
@@ -605,6 +654,7 @@ export function Sheet({ s, lang }: { s: SlipData; lang: Lang }) {
             bold
           />
         )}
+        {(s.incentive ?? 0) > 0 && <MainRow label={t.incentive} amount={inr(s.incentive ?? 0)} />}
       </AmountTable>
 
       {/* Reduction */}
@@ -704,6 +754,93 @@ export function WeeklySheet({ s, lang }: { s: WeeklySlipData; lang: Lang }) {
   );
 }
 
+export function WeeklyRangeSheet({ s, lang }: { s: WeeklyRangeSlipData; lang: Lang }) {
+  const t = T[lang];
+  const f = formatters(lang);
+  const statusText =
+    s.status === "paid"
+      ? t.paidOn(f.date(s.paidOn))
+      : s.status === "published"
+        ? t.pending
+        : t.preview;
+
+  return (
+    <SheetFrame lang={lang}>
+      <SheetHeader
+        t={t}
+        title={t.weekly}
+        subtitle={`${f.date(s.startDate)} – ${f.date(s.endDate)}`}
+        generated={f.date(todayISO())}
+      />
+      <EmployeeInfo
+        t={t}
+        name={s.name}
+        phone={s.phone}
+        period={`${f.date(s.startDate)} – ${f.date(s.endDate)}`}
+      />
+
+      <AmountTable heading={t.earnings} amountLabel={t.amount} className="mt-5">
+        <MainRow
+          label={t.regularWork(s.monSatWorkedUnits, s.monSatTotalDays)}
+          amount={inr(s.regularPay)}
+          bold
+        />
+        {s.sundayWorkedUnits > 0 ? (
+          <MainRow
+            label={t.sundayPresent(s.sundayWorkedUnits, s.sundayPolicyLabel)}
+            amount={inr(s.sundayPay)}
+          />
+        ) : (
+          <NoteRow>{t.sundayHoliday}</NoteRow>
+        )}
+        {s.incentive > 0 && <MainRow label={t.incentive} amount={inr(s.incentive)} />}
+      </AmountTable>
+
+      {(s.pfDeduction > 0 ||
+        s.carryIn > 0 ||
+        s.emergencyDeduction > 0 ||
+        s.emergencyLines.length > 0 ||
+        s.advancesDeduction > 0) && (
+        <AmountTable heading={t.deductions} amountLabel={t.amount}>
+          {s.pfDeduction > 0 && <MainRow label={t.pfWeekly} amount={inr(s.pfDeduction)} minus />}
+          {s.carryIn > 0 && (
+            <>
+              <MainRow label={t.carry} amount={inr(s.carryIn)} minus />
+              <NoteRow>{t.carryDetail}</NoteRow>
+            </>
+          )}
+          {(s.emergencyDeduction > 0 || s.emergencyLines.length > 0) && (
+            <EmergencyRows t={t} f={f} total={s.emergencyDeduction} lines={s.emergencyLines} />
+          )}
+          {s.advancesDeduction > 0 && (
+            <MoneyRows
+              f={f}
+              label={t.advancesRange}
+              empty={t.noAdvances}
+              total={s.advancesDeduction}
+              lines={s.advanceLines}
+            />
+          )}
+        </AmountTable>
+      )}
+
+      <TotalBox label={t.netWeekly} value={inr(s.netPayable)} />
+
+      {s.shortfall > 0 && (
+        <div className="mt-2 text-xs font-medium text-black">
+          {t.shortfallWeeklyNote(inr(s.shortfall))}
+        </div>
+      )}
+
+      <div className="mt-2 text-xs text-neutral-600">
+        {t.status}: {statusText}
+      </div>
+
+      <SheetFooter t={t} />
+    </SheetFrame>
+  );
+}
+
 /* ------------------------------------------------------------------ */
 /* Payslip window with its own English / Tamil switch                  */
 /* ------------------------------------------------------------------ */
@@ -722,11 +859,13 @@ function savedLang(): Lang | null {
 export function Payslip({
   slips = [],
   weekly = [],
+  weeklyRanges = [],
   onClose,
   lang,
 }: {
   slips?: SlipData[];
   weekly?: WeeklySlipData[];
+  weeklyRanges?: WeeklyRangeSlipData[];
   onClose: () => void;
   lang?: Lang;
 }) {
@@ -746,7 +885,7 @@ export function Payslip({
   };
 
   const t = T[current];
-  const count = slips.length + weekly.length;
+  const count = slips.length + weekly.length + weeklyRanges.length;
   const [, setReady] = useState(false);
   useEffect(() => {
     void prepareLogo().then(() => setReady(true));
@@ -821,6 +960,13 @@ export function Payslip({
       ))}
       {weekly.map((s, i) => (
         <WeeklySheet key={`w-${s.name}-${s.week}-${i}`} s={s} lang={current} />
+      ))}
+      {weeklyRanges.map((s, i) => (
+        <WeeklyRangeSheet
+          key={`wr-${s.name}-${s.startDate}-${s.endDate}-${i}`}
+          s={s}
+          lang={current}
+        />
       ))}
     </div>,
     document.body,

@@ -121,12 +121,15 @@ export type EmployeePayroll = {
   status: "published" | "paid";
 };
 
-const mapPayroll = (id: string, v: DocumentData): EmployeePayroll => ({
-  id,
-  month: String(v["month"] ?? ""),
-  netSalary: Number(v["netSalary"] ?? 0),
-  status: v["status"] === "paid" ? "paid" : "published",
-});
+const mapPayroll = (id: string, v: DocumentData): EmployeePayroll | null => {
+  if (v["recordKind"] === "weekly_range") return null;
+  return {
+    id,
+    month: String(v["month"] ?? ""),
+    netSalary: Number(v["netSalary"] ?? 0),
+    status: v["status"] === "paid" ? "paid" : "published",
+  };
+};
 
 export function useEmployeePayroll(employeeId: string) {
   return useEmployeeDocs("payroll", employeeId, mapPayroll);

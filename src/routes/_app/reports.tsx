@@ -17,6 +17,7 @@ import {
 } from "@/lib/calc";
 
 import type { EmergencyAdvance, EmergencyRepayment } from "@/lib/types";
+import { isWagePaidRecord, isWeeklyWageRecord, wageDisplayDate } from "@/services/wageService";
 
 export const Route = createFileRoute("/_app/reports")({
   head: pageHead("Reports", "Monthly attendance and pay reports for Maayon."),
@@ -37,7 +38,12 @@ type Wage = {
   id: string;
   employeeId: string;
   amount: number;
+  type?: string;
+  paid?: boolean;
+  status?: string;
   date?: string;
+  paidDate?: string;
+  period?: string;
   days?: number;
   weekStart?: string;
   weekEnd?: string;
@@ -79,7 +85,7 @@ function ReportsPage() {
   );
 
   const inMonth = (d?: string) => !!d && d.startsWith(month);
-  const dailyOf = (w: Wage) => !w.weekEnd;
+  const dailyOf = (w: Wage) => !isWeeklyWageRecord(w);
 
   // ---------- Per-employee stats (used by both views) ----------
   const stats = useMemo(() => {
@@ -88,13 +94,25 @@ function ReportsPage() {
       const p = payroll.data.find((x) => x.employeeId === e.id && x.month === month);
       const daily = sum(
         wages.data
-          .filter((w) => w.employeeId === e.id && dailyOf(w) && inMonth(w.date))
-          .map((w) => w.amount),
+          .filter(
+            (w) =>
+              w.employeeId === e.id &&
+              isWagePaidRecord(w) &&
+              dailyOf(w) &&
+              inMonth(wageDisplayDate(w)),
+          )
+          .map((w) => Number(w.amount ?? 0)),
       );
       const weekly = sum(
         wages.data
-          .filter((w) => w.employeeId === e.id && !dailyOf(w) && inMonth(w.weekEnd))
-          .map((w) => w.amount),
+          .filter(
+            (w) =>
+              w.employeeId === e.id &&
+              isWagePaidRecord(w) &&
+              !dailyOf(w) &&
+              inMonth(wageDisplayDate(w)),
+          )
+          .map((w) => Number(w.amount ?? 0)),
       );
       const adv = sum(
         advances.data.filter((a) => a.employeeId === e.id && inMonth(a.date)).map((a) => a.amount),
@@ -133,9 +151,15 @@ function ReportsPage() {
   // ---------- Overall totals ----------
   const monthPayroll = payroll.data.filter((p) => p.month === month);
   const paidSalaries = sum(monthPayroll.filter((p) => p.status === "paid").map((p) => p.netSalary));
-  const daily = sum(wages.data.filter((w) => dailyOf(w) && inMonth(w.date)).map((w) => w.amount));
+  const daily = sum(
+    wages.data
+      .filter((w) => isWagePaidRecord(w) && dailyOf(w) && inMonth(wageDisplayDate(w)))
+      .map((w) => Number(w.amount ?? 0)),
+  );
   const weekly = sum(
-    wages.data.filter((w) => !dailyOf(w) && inMonth(w.weekEnd)).map((w) => w.amount),
+    wages.data
+      .filter((w) => isWagePaidRecord(w) && !dailyOf(w) && inMonth(wageDisplayDate(w)))
+      .map((w) => Number(w.amount ?? 0)),
   );
   const adv = sum(advances.data.filter((a) => inMonth(a.date)).map((a) => a.amount));
   const outstanding = sum(
@@ -159,24 +183,22 @@ function ReportsPage() {
           amount: p.netSalary,
         })),
       ...wages.data
-        .filter(
-          (w) => w.employeeId === empId && (dailyOf(w) ? inMonth(w.date) : inMonth(w.weekEnd)),
-        )
+        .filter((w) => w.employeeId === empId && isWagePaidRecord(w) && inMonth(wageDisplayDate(w)))
         .map((w) =>
           dailyOf(w)
             ? {
                 id: w.id,
-                date: w.date ?? "",
+                date: wageDisplayDate(w),
                 kind: "Daily wage",
                 note: `${w.days ?? 1} day`,
-                amount: w.amount,
+                amount: Number(w.amount ?? 0),
               }
             : {
                 id: w.id,
-                date: w.weekEnd ?? "",
+                date: wageDisplayDate(w),
                 kind: "Weekly wage",
                 note: w.weekStart ? `Week of ${fmtDate(w.weekStart)}` : "Week",
-                amount: w.amount,
+                amount: Number(w.amount ?? 0),
               },
         ),
       ...advances.data
