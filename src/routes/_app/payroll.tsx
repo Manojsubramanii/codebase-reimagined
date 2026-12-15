@@ -13,7 +13,9 @@ import {
   daysInMonth,
   fmtDate,
   fmtMonth,
+  fourWeekRange,
   inr,
+  leaveDeduction as calcLeaveDeduction,
   prevMonth,
   round2,
   thisMonth,
@@ -49,11 +51,7 @@ function Detail({ children }: { children: React.ReactNode }) {
 
 const WEEKS = [1, 2, 3, 4] as const;
 
-/** 4 weeks per month: days 1-7, 8-14, 15-21 and 22 to the end of the month. */
-const weekRange = (w: number, dim: number) => ({
-  from: (w - 1) * 7 + 1,
-  to: w === 4 ? dim : w * 7,
-});
+const weekRange = (w: number, dim: number, month?: string) => fourWeekRange(w, dim, month);
 
 function PayrollPage() {
   // `all` includes employees who have left, so their final salary and payslip stay available.
@@ -189,18 +187,18 @@ function PayrollPage() {
   }
 
   /**
-   * Weekly payroll, separate from the monthly payroll (4 weeks per month).
-   * It is CUMULATIVE: week 2 = week 1 + week 2, week 3 = weeks 1 + 2 + 3, week 4 = the whole month.
-   * Total = PF + leave (whole month) + emergency repayment + money received (day 1 to the end of that week).
-   * The salary itself is never shown.
+   * Weekly slip (4 weeks per month):
+   * Shows only that week's leave deductions and advances taken during that week.
    */
   function calcWeek(rec: EmployeeRecord, w: number) {
     const e = rec.employee;
-    const v = slipFor(rec);
-    const fromDay = 1;
-    const toDay = weekRange(w, dim).to;
-    const wStart = `${month}-01`;
-    const wEnd = `${month}-${String(toDay).padStart(2, "0")}`;
+    const baseSalary = rec.settings?.monthlyBase ?? 0;
+    const wr = weekRange(w, dim, month);
+    const fromDay = wr.from;
+    const toDay = wr.to;
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const wStart = `${month}-${pad(fromDay)}`;
+    const wEnd = `${month}-${pad(toDay)}`;
 
     const joining = e.joiningDate.slice(0, 10);
     const leaving = e.leavingDate ? e.leavingDate.slice(0, 10) : null;
@@ -208,38 +206,31 @@ function PayrollPage() {
     const hi = leaving && leaving < wEnd ? leaving : wEnd;
     const days = lo <= hi ? Math.round((Date.parse(hi) - Date.parse(lo)) / 86400000) + 1 : 0;
 
-    // Leave is calculated for the WHOLE month in every week, exactly as in the monthly payroll
-    const leaveLines = v.leaveLines;
-    const fullLeave = v.fullLeave;
-    const halfLeave = v.halfLeave;
-    const leaveDeduction = v.leaveDeduction;
+    const leaveLines: LeaveLine[] = att.records
+      .filter((r) => r.employeeId === e.id && r.date >= wStart && r.date <= wEnd && r.status !== "full")
+      .map((r) => ({ date: r.date, kind: r.status === "leave" ? ("full" as const) : ("half" as const) }))
+      .sort((a, b) => a.date.localeCompare(b.date));
+    const fullLeave = leaveLines.filter((l) => l.kind === "full").length;
+    const halfLeave = leaveLines.length - fullLeave;
+    const leaveDeduction = days > 0 ? calcLeaveDeduction(baseSalary, y, m, fullLeave, halfLeave) : 0;
 
-    // Money received from day 1 to the end of this week
     const gotLines = adv.records
       .filter((a) => a.employeeId === e.id && a.date >= wStart && a.date <= wEnd)
       .sort((a, b) => a.date.localeCompare(b.date))
       .map((a) => ({ id: a.id, date: a.date, amount: a.amount, note: a.note }));
     const gotTotal = round2(gotLines.reduce((t, l) => t + l.amount, 0));
 
-    // PF and emergency repayment start in week 1, so every week includes them
-    const pf = v.pf;
-    const emergencyLines = v.emergencyLines;
-    const emergencyDeduction = v.emergencyDeduction;
-
-    const total = round2(pf + leaveDeduction + gotTotal + emergencyDeduction);
+    const total = round2(leaveDeduction + gotTotal);
     return {
       fromDay,
       toDay,
       days,
-      pf,
       fullLeave,
       halfLeave,
       leaveDeduction,
       leaveLines,
       gotLines,
       gotTotal,
-      emergencyLines,
-      emergencyDeduction,
       total,
     };
   }
@@ -256,15 +247,12 @@ function PayrollPage() {
       name: e.name,
       role: rec.role,
       phone: e.phone,
-      pf: c.pf,
       fullLeave: c.fullLeave,
       halfLeave: c.halfLeave,
       leaveDeduction: c.leaveDeduction,
       leaveLines: c.leaveLines,
       gotLines: c.gotLines,
       gotTotal: c.gotTotal,
-      emergencyLines: c.emergencyLines,
-      emergencyDeduction: c.emergencyDeduction,
       total: c.total,
     };
   }
@@ -446,7 +434,7 @@ function PayrollPage() {
 
   const total = emps.reduce((t, rec) => t + slipFor(rec).netSalary, 0);
   const weekTotal = round2(emps.reduce((t, rec) => t + calcWeek(rec, week).total, 0));
-  const wr = weekRange(week, dim);
+  const wr = weekRange(week, dim, month);
   const pad2 = (n: number) => String(n).padStart(2, "0");
   const anyUnsaved = emps.some((rec) => !savedMap.has(rec.employee.id));
   const anySaved = emps.some((rec) => savedMap.has(rec.employee.id));
@@ -462,7 +450,7 @@ function PayrollPage() {
         subtitle={
           mode === "monthly"
             ? "Check each salary, save it, mark it paid, and print the payslip."
-            : "Week-wise payslips. PF is deducted in week 1, then the money given each week is reduced."
+            : "Week-wise slips showing leave and advances reduced for each week."
         }
       />
 
@@ -612,8 +600,7 @@ function PayrollPage() {
           <Panel className="mb-4">
             <Row label={`Total · Week ${week} · ${fmtMonth(month)}`} value={inr(weekTotal)} strong />
             <div className="mt-1 text-xs text-muted-foreground">
-              {fmtDate(`${month}-01`)} – {fmtDate(`${month}-${pad2(wr.to)}`)}
-              {week === 1 ? "" : ` · Weeks 1 to ${week} added together`}
+              {fmtDate(`${month}-${pad2(wr.from)}`)} – {fmtDate(`${month}-${pad2(wr.to)}`)}
             </div>
           </Panel>
 
@@ -633,8 +620,6 @@ function PayrollPage() {
                     <p className="text-sm text-muted-foreground">Not employed during this week.</p>
                   ) : (
                     <>
-                      <Row label="PF" value={`− ${inr(c.pf)}`} />
-
                       <Row
                         label={`Leave (${c.fullLeave} full, ${c.halfLeave} half)`}
                         value={`− ${inr(c.leaveDeduction)}`}
@@ -647,19 +632,11 @@ function PayrollPage() {
                         </Detail>
                       )}
 
-                      <Row label="Amount received" value={`− ${inr(c.gotTotal)}`} />
+                      <Row label="Advances taken" value={`− ${inr(c.gotTotal)}`} />
                       {c.gotLines.map((l) => (
                         <Detail key={l.id}>
                           {fmtDate(l.date)}
                           {l.note ? ` · ${l.note}` : ""} — {inr(l.amount)}
-                        </Detail>
-                      ))}
-
-                      <Row label="Emergency repayment" value={`− ${inr(c.emergencyDeduction)}`} />
-                      {c.emergencyLines.map((l) => (
-                        <Detail key={l.advanceId}>
-                          {l.paused ? "Paused this month · " : `${inr(l.amount)} · `}
-                          of {inr(l.total)} given {fmtDate(l.givenOn)} · balance after {inr(l.balanceAfter)}
                         </Detail>
                       ))}
 

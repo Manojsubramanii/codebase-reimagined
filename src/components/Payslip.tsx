@@ -38,9 +38,7 @@ export type SlipData = {
   incentive?: number;
 };
 
-// Weekly slip: same layout as the monthly slip, but the salary is never printed.
-// Cumulative: week 2 = weeks 1+2, week 3 = weeks 1+2+3, week 4 = whole month.
-// Total = PF + leave (whole month) + emergency repayment + money received (day 1 to the end of that week).
+// Weekly slip: shows only the deductions for that week (leaves + advances taken).
 export type WeeklySlipData = {
   month: string;
   monthDays: number;
@@ -50,15 +48,12 @@ export type WeeklySlipData = {
   name: string;
   role: string;
   phone: string;
-  pf: number;
   fullLeave: number;
   halfLeave: number;
   leaveDeduction: number;
   leaveLines: LeaveLine[];
-  gotLines: AdvanceLine[]; // money received from day 1 to the end of this week
+  gotLines: AdvanceLine[]; // advances / money received during this week
   gotTotal: number;
-  emergencyLines: EmergencyLine[];
-  emergencyDeduction: number;
   total: number;
 };
 
@@ -586,7 +581,7 @@ export function Sheet({ s, lang }: { s: SlipData; lang: Lang }) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Weekly payslip: same layout as the monthly one, salary never shown  */
+/* Weekly slip: shows only leave & advance reductions for that week    */
 /* ------------------------------------------------------------------ */
 
 export function WeeklySheet({ s, lang }: { s: WeeklySlipData; lang: Lang }) {
@@ -602,21 +597,24 @@ export function WeeklySheet({ s, lang }: { s: WeeklySlipData; lang: Lang }) {
         subtitle={`${t.weekLabel(s.week)} · ${f.month(s.month)}`}
         generated={f.date(todayISO())}
       />
-      <EmployeeInfo t={t} name={s.name} phone={s.phone} period={`${day(s.fromDay)} – ${day(s.toDay)}`} />
+      <div className="mt-4 flex flex-col items-start gap-1 text-black">
+        <div>
+          <span className="text-neutral-600">{t.employee}: </span>
+          <b>{s.name}</b>
+        </div>
+        <div>
+          <span className="text-neutral-600">{t.payPeriod}: </span>
+          {`${day(s.fromDay)} – ${day(s.toDay)}`}
+        </div>
+      </div>
 
       {/* Reduction */}
       <AmountTable heading={t.deductions} amountLabel={t.amount} className="mt-5">
-        <MainRow label={t.pf} amount={inr(s.pf)} minus />
         <LeaveRows t={t} f={f} full={s.fullLeave} half={s.halfLeave} amount={s.leaveDeduction} lines={s.leaveLines} />
-        <MoneyRows f={f} label={t.receivedSoFar} empty={t.noReceived} total={s.gotTotal} lines={s.gotLines} />
-        <EmergencyRows t={t} f={f} total={s.emergencyDeduction} lines={s.emergencyLines} />
+        <MoneyRows f={f} label={t.advances} empty={t.noAdvances} total={s.gotTotal} lines={s.gotLines} />
       </AmountTable>
 
       <TotalBox label={t.weekTotal} value={`− ${inr(s.total)}`} />
-
-      <div className="mt-2 text-xs text-neutral-600">{t.weekNote(day(1), day(s.toDay))}</div>
-
-      <SheetFooter t={t} />
     </SheetFrame>
   );
 }

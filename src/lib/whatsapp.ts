@@ -25,7 +25,7 @@ export function buildWhatsAppShareUrl(text: string): string {
   return `https://wa.me/?text=${encodeURIComponent(text)}`;
 }
 
-/** Format a complete weekly deduction payslip for WhatsApp sharing. */
+/** Format a concise weekly deduction slip for WhatsApp sharing (leaves + advances for that week). */
 export function formatWeeklyDeductionWhatsApp(slip: WeeklySlipData, lang: Lang): string {
   const fromIso = `${slip.month}-${pad2(slip.fromDay)}`;
   const toIso = `${slip.month}-${pad2(slip.toDay)}`;
@@ -35,11 +35,9 @@ export function formatWeeklyDeductionWhatsApp(slip: WeeklySlipData, lang: Lang):
     const lines: string[] = [
       "*மாயோன் குரூப்ஸ் (கிருஷ்ணா டிரேடர்ஸ்)*",
       `வாரப் பிடித்தச் சீட்டு — வாரம் ${slip.week} (${fmtMonth(slip.month)})`,
-      `பணியாளர்: *${slip.name}*${slip.role ? ` (${slip.role})` : ""}`,
+      `பணியாளர்: *${slip.name}*`,
       `காலம்: ${period}`,
       "",
-      `*பிடித்த விவரம்:*`,
-      `• PF: − ${inr(slip.pf)}`,
       `• விடுப்பு (${slip.fullLeave} முழு, ${slip.halfLeave} அரை): − ${inr(slip.leaveDeduction)}`,
     ];
 
@@ -56,27 +54,16 @@ export function formatWeeklyDeductionWhatsApp(slip: WeeklySlipData, lang: Lang):
       lines.push(`  - ${fmtDate(l.date)}${l.note ? ` (${l.note})` : ""}: ${inr(l.amount)}`);
     }
 
-    lines.push(`• அவசரக் கடன் திருப்பம்: − ${inr(slip.emergencyDeduction)}`);
-    for (const l of slip.emergencyLines) {
-      lines.push(
-        l.paused
-          ? `  - நிறுத்தப்பட்டது (${inr(l.total)}, ${fmtDate(l.givenOn)})`
-          : `  - ${inr(l.amount)} (மொத்தம் ${inr(l.total)} · மீதம் ${inr(l.balanceAfter)})`,
-      );
-    }
-
     lines.push("", `*மொத்தப் பிடித்தம்: − ${inr(slip.total)}*`);
     return lines.join("\n");
   }
 
   const lines: string[] = [
     "*Maayon Groups (Krishna Traders)*",
-    `Weekly Deduction Payslip — Week ${slip.week} (${fmtMonth(slip.month)})`,
-    `Employee: *${slip.name}*${slip.role ? ` (${slip.role})` : ""}`,
+    `Weekly Slip — Week ${slip.week} (${fmtMonth(slip.month)})`,
+    `Employee: *${slip.name}*`,
     `Period: ${period}`,
     "",
-    "*Deductions Breakdown:*",
-    `• PF: − ${inr(slip.pf)}`,
     `• Leave (${slip.fullLeave} full, ${slip.halfLeave} half): − ${inr(slip.leaveDeduction)}`,
   ];
 
@@ -88,20 +75,11 @@ export function formatWeeklyDeductionWhatsApp(slip: WeeklySlipData, lang: Lang):
     );
   }
 
-  lines.push(`• Amount received: − ${inr(slip.gotTotal)}`);
+  lines.push(`• Advances taken: − ${inr(slip.gotTotal)}`);
   for (const l of slip.gotLines) {
     lines.push(`  - ${fmtDate(l.date)}${l.note ? ` (${l.note})` : ""}: ${inr(l.amount)}`);
   }
 
-  lines.push(`• Emergency repayment: − ${inr(slip.emergencyDeduction)}`);
-  for (const l of slip.emergencyLines) {
-    lines.push(
-      l.paused
-        ? `  - Paused this month (of ${inr(l.total)} given ${fmtDate(l.givenOn)})`
-        : `  - ${inr(l.amount)} (of ${inr(l.total)} given ${fmtDate(l.givenOn)} · balance ${inr(l.balanceAfter)})`,
-    );
-  }
-
-  lines.push("", `*Total Deductions: − ${inr(slip.total)}*`);
+  lines.push("", `*Total Reduction: − ${inr(slip.total)}*`);
   return lines.join("\n");
 }
