@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { onAuthStateChanged } from "firebase/auth";
 import { collection, onSnapshot, query, where, type DocumentData } from "firebase/firestore";
+// @ts-ignore -- the JavaScript Firebase module has no declaration file.
 import { auth, db } from "../lib/firebase";
 import type { AttStatus } from "@/services/attendanceService";
 import type { WageType } from "@/services/wageService";
@@ -121,15 +122,12 @@ export type EmployeePayroll = {
   status: "published" | "paid";
 };
 
-const mapPayroll = (id: string, v: DocumentData): EmployeePayroll | null => {
-  if (v["recordKind"] === "weekly_range") return null;
-  return {
-    id,
-    month: String(v["month"] ?? ""),
-    netSalary: Number(v["netSalary"] ?? 0),
-    status: v["status"] === "paid" ? "paid" : "published",
-  };
-};
+const mapPayroll = (id: string, v: DocumentData): EmployeePayroll => ({
+  id,
+  month: String(v["month"] ?? ""),
+  netSalary: Number(v["netSalary"] ?? 0),
+  status: v["status"] === "paid" ? "paid" : "published",
+});
 
 export function useEmployeePayroll(employeeId: string) {
   return useEmployeeDocs("payroll", employeeId, mapPayroll);

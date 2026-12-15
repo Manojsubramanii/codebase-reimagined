@@ -6,76 +6,37 @@ import { Panel, Row, Sel, downloadFile, pageHead } from "@/components/ui-bits";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useCollection } from "@/lib/useCollection";
-import {
-  emergencyStatus,
-  fmtDate,
-  fmtMonth,
-  inr,
-  leaveCounts,
-  round2,
-  thisMonth,
-} from "@/lib/calc";
-
-import type { EmergencyAdvance, EmergencyRepayment } from "@/lib/types";
-import { isWagePaidRecord, isWeeklyWageRecord, wageDisplayDate } from "@/services/wageService";
+import { emergencyStatus, fmtDate, fmtMonth, inr, leaveCounts, round2, thisMonth } from "@/lib/calc";
 
 export const Route = createFileRoute("/_app/reports")({
   head: pageHead("Reports", "Monthly attendance and pay reports for Maayon."),
   component: ReportsPage,
 });
 
-type AttendanceItem = { id: string; employeeId: string; date: string; type: string };
+// Loose types for records whose real shape lives in calc.ts. Swap in your own types if you have them.
+type Loose = { id: string; employeeId: string } & Record<string, any>;
 type Employee = { id: string; name: string; joinDate?: string; exitDate?: string | null };
-type Payroll = {
-  id: string;
-  employeeId: string;
-  month: string;
-  status: string;
-  netSalary: number;
-  paidOn?: string;
-};
-type Wage = {
-  id: string;
-  employeeId: string;
-  amount: number;
-  type?: string;
-  paid?: boolean;
-  status?: string;
-  date?: string;
-  paidDate?: string;
-  period?: string;
-  days?: number;
-  weekStart?: string;
-  weekEnd?: string;
-};
+type Payroll = { id: string; employeeId: string; month: string; status: string; netSalary: number; paidOn?: string };
+type Wage = { id: string; employeeId: string; amount: number; date?: string; days?: number; weekStart?: string; weekEnd?: string };
 type Advance = { id: string; employeeId: string; date: string; amount: number };
 
 const sum = (xs: number[]) => round2(xs.reduce((a, b) => a + b, 0));
 const isActiveIn = (e: Employee, month: string) =>
-  (!e.joinDate || e.joinDate.slice(0, 7) <= month) &&
-  (!e.exitDate || e.exitDate.slice(0, 7) >= month);
+  (!e.joinDate || e.joinDate.slice(0, 7) <= month) && (!e.exitDate || e.exitDate.slice(0, 7) >= month);
 
 function ReportsPage() {
   const employees = useCollection<Employee>("employees");
   const payroll = useCollection<Payroll>("payroll");
   const wages = useCollection<Wage>("wages");
   const advances = useCollection<Advance>("advances");
-  const attendance = useCollection<AttendanceItem>("attendance");
-  const emergencyAdvances = useCollection<EmergencyAdvance>("emergencyAdvances");
-  const emergencyRepayments = useCollection<EmergencyRepayment>("emergencyRepayments");
+  const attendance = useCollection<Loose>("attendance");
+  const emergencyAdvances = useCollection<Loose>("emergencyAdvances");
+  const emergencyRepayments = useCollection<Loose>("emergencyRepayments");
 
   const [month, setMonth] = useState(thisMonth());
   const [empId, setEmpId] = useState(""); // "" = all employees
 
-  const loading = [
-    employees,
-    payroll,
-    wages,
-    advances,
-    attendance,
-    emergencyAdvances,
-    emergencyRepayments,
-  ].some((c) => c.loading);
+  const loading = [employees, payroll, wages, advances, attendance, emergencyAdvances, emergencyRepayments].some((c) => c.loading);
   const payrollDenied = payroll.error?.code === "permission-denied"; // payroll is owner-only
   const money = (n: number) => (payrollDenied ? "—" : inr(n));
 
@@ -85,85 +46,40 @@ function ReportsPage() {
   );
 
   const inMonth = (d?: string) => !!d && d.startsWith(month);
-  const dailyOf = (w: Wage) => !isWeeklyWageRecord(w);
+  const dailyOf = (w: Wage) => !w.weekEnd;
 
   // ---------- Per-employee stats (used by both views) ----------
   const stats = useMemo(() => {
     return sortedEmployees.map((e) => {
-      const lc = leaveCounts(attendance.data, e.id, month);
+      const lc = leaveCounts(attendance.data as any, e.id, month);
       const p = payroll.data.find((x) => x.employeeId === e.id && x.month === month);
-      const daily = sum(
-        wages.data
-          .filter(
-            (w) =>
-              w.employeeId === e.id &&
-              isWagePaidRecord(w) &&
-              dailyOf(w) &&
-              inMonth(wageDisplayDate(w)),
-          )
-          .map((w) => Number(w.amount ?? 0)),
-      );
-      const weekly = sum(
-        wages.data
-          .filter(
-            (w) =>
-              w.employeeId === e.id &&
-              isWagePaidRecord(w) &&
-              !dailyOf(w) &&
-              inMonth(wageDisplayDate(w)),
-          )
-          .map((w) => Number(w.amount ?? 0)),
-      );
-      const adv = sum(
-        advances.data.filter((a) => a.employeeId === e.id && inMonth(a.date)).map((a) => a.amount),
-      );
+      const daily = sum(wages.data.filter((w) => w.employeeId === e.id && dailyOf(w) && inMonth(w.date)).map((w) => w.amount));
+      const weekly = sum(wages.data.filter((w) => w.employeeId === e.id && !dailyOf(w) && inMonth(w.weekEnd)).map((w) => w.amount));
+      const adv = sum(advances.data.filter((a) => a.employeeId === e.id && inMonth(a.date)).map((a) => a.amount));
       const paidSalary = p?.status === "paid" ? p.netSalary : 0;
       const owed = sum(
         emergencyAdvances.data
           .filter((a) => a.employeeId === e.id)
-          .map((a) => emergencyStatus(a, emergencyRepayments.data).outstanding),
+          .map((a) => emergencyStatus(a as any, emergencyRepayments.data as any).outstanding),
       );
       return {
-        emp: e,
-        ...lc,
-        net: p?.netSalary ?? 0,
-        status: p?.status ?? "—",
-        paidSalary,
-        daily,
-        weekly,
-        adv,
-        owed,
+        emp: e, ...lc,
+        net: p?.netSalary ?? 0, status: p?.status ?? "—",
+        paidSalary, daily, weekly, adv, owed,
         wages: round2(daily + weekly),
         totalPaid: round2(paidSalary + daily + weekly + adv),
       };
     });
-  }, [
-    sortedEmployees,
-    attendance.data,
-    payroll.data,
-    wages.data,
-    advances.data,
-    emergencyAdvances.data,
-    emergencyRepayments.data,
-    month,
-  ]);
+  }, [sortedEmployees, attendance.data, payroll.data, wages.data, advances.data, emergencyAdvances.data, emergencyRepayments.data, month]);
 
   // ---------- Overall totals ----------
   const monthPayroll = payroll.data.filter((p) => p.month === month);
   const paidSalaries = sum(monthPayroll.filter((p) => p.status === "paid").map((p) => p.netSalary));
-  const daily = sum(
-    wages.data
-      .filter((w) => isWagePaidRecord(w) && dailyOf(w) && inMonth(wageDisplayDate(w)))
-      .map((w) => Number(w.amount ?? 0)),
-  );
-  const weekly = sum(
-    wages.data
-      .filter((w) => isWagePaidRecord(w) && !dailyOf(w) && inMonth(wageDisplayDate(w)))
-      .map((w) => Number(w.amount ?? 0)),
-  );
+  const daily = sum(wages.data.filter((w) => dailyOf(w) && inMonth(w.date)).map((w) => w.amount));
+  const weekly = sum(wages.data.filter((w) => !dailyOf(w) && inMonth(w.weekEnd)).map((w) => w.amount));
   const adv = sum(advances.data.filter((a) => inMonth(a.date)).map((a) => a.amount));
   const outstanding = sum(
-    emergencyAdvances.data.map((a) => emergencyStatus(a, emergencyRepayments.data).outstanding),
+    emergencyAdvances.data.map((a) => emergencyStatus(a as any, emergencyRepayments.data as any).outstanding),
   );
 
   const activeStats = stats.filter((s) => isActiveIn(s.emp, month));
@@ -175,31 +91,13 @@ function ReportsPage() {
     return [
       ...payroll.data
         .filter((p) => p.employeeId === empId && p.month === month && p.status === "paid")
-        .map((p) => ({
-          id: p.id,
-          date: p.paidOn ?? p.month + "-01",
-          kind: "Salary",
-          note: fmtMonth(p.month),
-          amount: p.netSalary,
-        })),
+        .map((p) => ({ id: p.id, date: p.paidOn ?? p.month + "-01", kind: "Salary", note: fmtMonth(p.month), amount: p.netSalary })),
       ...wages.data
-        .filter((w) => w.employeeId === empId && isWagePaidRecord(w) && inMonth(wageDisplayDate(w)))
+        .filter((w) => w.employeeId === empId && (dailyOf(w) ? inMonth(w.date) : inMonth(w.weekEnd)))
         .map((w) =>
           dailyOf(w)
-            ? {
-                id: w.id,
-                date: wageDisplayDate(w),
-                kind: "Daily wage",
-                note: `${w.days ?? 1} day`,
-                amount: Number(w.amount ?? 0),
-              }
-            : {
-                id: w.id,
-                date: wageDisplayDate(w),
-                kind: "Weekly wage",
-                note: w.weekStart ? `Week of ${fmtDate(w.weekStart)}` : "Week",
-                amount: Number(w.amount ?? 0),
-              },
+            ? { id: w.id, date: w.date ?? "", kind: "Daily wage", note: `${w.days ?? 1} day`, amount: w.amount }
+            : { id: w.id, date: w.weekEnd ?? "", kind: "Weekly wage", note: w.weekStart ? `Week of ${fmtDate(w.weekStart)}` : "Week", amount: w.amount },
         ),
       ...advances.data
         .filter((a) => a.employeeId === empId && inMonth(a.date))
@@ -212,27 +110,12 @@ function ReportsPage() {
     if (person) {
       const head = "Date,Type,Details,Amount";
       const body = txns.map((t) => [t.date, t.kind, `"${t.note}"`, t.amount].join(","));
-      downloadFile(
-        `maayon-${person.emp.name.replace(/\s+/g, "-")}-${month}.csv`,
-        [head, ...body].join("\n"),
-      );
+      downloadFile(`maayon-${person.emp.name.replace(/\s+/g, "-")}-${month}.csv`, [head, ...body].join("\n"));
       return;
     }
-    const head =
-      "Employee,Present,Half day,Leave,Net salary,Salary status,Daily wages,Weekly wages,Advances,Total paid out";
+    const head = "Employee,Present,Half day,Leave,Net salary,Salary status,Daily wages,Weekly wages,Advances,Total paid out";
     const body = activeStats.map((s) =>
-      [
-        `"${s.emp.name}"`,
-        s.present,
-        s.half,
-        s.full,
-        s.net,
-        s.status,
-        s.daily,
-        s.weekly,
-        s.adv,
-        s.totalPaid,
-      ].join(","),
+      [`"${s.emp.name}"`, s.present, s.half, s.full, s.net, s.status, s.daily, s.weekly, s.adv, s.totalPaid].join(","),
     );
     downloadFile(`maayon-report-${month}.csv`, [head, ...body].join("\n"));
   };
@@ -242,35 +125,20 @@ function ReportsPage() {
       <PageHeader
         title="Reports"
         subtitle={person ? `${person.emp.name} · ${fmtMonth(month)}` : fmtMonth(month)}
-        action={
-          <Button variant="outline" className="h-11" onClick={exportCsv}>
-            <Download className="size-4" />
-            Export CSV
-          </Button>
-        }
+        action={<Button variant="outline" className="h-11" onClick={exportCsv}><Download className="size-4" />Export CSV</Button>}
       />
 
       <div className="mb-4 grid grid-cols-2 gap-2 md:flex">
-        <Input
-          type="month"
-          value={month}
-          onChange={(e) => e.target.value && setMonth(e.target.value)}
-          className="h-12 bg-card md:w-auto"
-        />
+        <Input type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} className="h-12 bg-card md:w-auto" />
         <Sel value={empId} onChange={setEmpId}>
           <option value="">All employees</option>
-          {sortedEmployees.map((e) => (
-            <option key={e.id} value={e.id}>
-              {e.name}
-            </option>
-          ))}
+          {sortedEmployees.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
         </Sel>
       </div>
 
       {payrollDenied && (
         <p className="mb-3 text-xs text-muted-foreground">
-          Salary figures are visible to owners only, so salary amounts are hidden and totals below
-          leave them out.
+          Salary figures are visible to owners only, so salary amounts are hidden and totals below leave them out.
         </p>
       )}
 
@@ -297,19 +165,14 @@ function ReportsPage() {
 
           <Panel title="Payments this month">
             {txns.length === 0 ? (
-              <p className="py-3 text-center text-sm text-muted-foreground">
-                No payments this month
-              </p>
+              <p className="py-3 text-center text-sm text-muted-foreground">No payments this month</p>
             ) : (
               <div className="divide-y divide-border/60">
                 {txns.map((t) => (
                   <div key={`${t.kind}-${t.id}`} className="flex items-center gap-3 py-2 text-sm">
                     <div className="flex-1 min-w-0">
                       <div className="font-medium">{t.kind}</div>
-                      <div className="text-xs text-muted-foreground">
-                        {fmtDate(t.date)}
-                        {t.note && ` · ${t.note}`}
-                      </div>
+                      <div className="text-xs text-muted-foreground">{fmtDate(t.date)}{t.note && ` · ${t.note}`}</div>
                     </div>
                     <div className="font-semibold">{inr(t.amount)}</div>
                   </div>
@@ -322,20 +185,13 @@ function ReportsPage() {
         /* ================= OVERALL ================= */
         <>
           <Panel title="Money summary" className="mb-4">
-            <Row
-              label="Net salaries saved"
-              value={money(sum(monthPayroll.map((p) => p.netSalary)))}
-            />
+            <Row label="Net salaries saved" value={money(sum(monthPayroll.map((p) => p.netSalary)))} />
             <Row label="Salaries paid" value={money(paidSalaries)} />
             <Row label="Daily wages paid" value={inr(daily)} />
             <Row label="Weekly wages paid" value={inr(weekly)} />
             <Row label="Advances given" value={inr(adv)} />
             <Row label="Emergency still owed (all time)" value={inr(outstanding)} />
-            <Row
-              label="Total paid out"
-              value={inr(round2(paidSalaries + daily + weekly + adv))}
-              strong
-            />
+            <Row label="Total paid out" value={inr(round2(paidSalaries + daily + weekly + adv))} strong />
           </Panel>
 
           <Panel title="Per employee (tap a name for details)">
@@ -343,30 +199,18 @@ function ReportsPage() {
               <table className="w-full text-sm min-w-[640px]">
                 <thead>
                   <tr className="text-left text-muted-foreground border-b border-border">
-                    <th className="py-2">Employee</th>
-                    <th>Present</th>
-                    <th>Half</th>
-                    <th>Leave</th>
-                    <th className="text-right">Salary</th>
-                    <th className="text-right">Wages</th>
-                    <th className="text-right">Advance</th>
-                    <th className="text-right">Total</th>
+                    <th className="py-2">Employee</th><th>Present</th><th>Half</th><th>Leave</th>
+                    <th className="text-right">Salary</th><th className="text-right">Wages</th>
+                    <th className="text-right">Advance</th><th className="text-right">Total</th>
                   </tr>
                 </thead>
                 <tbody>
                   {activeStats.map((s) => (
                     <tr key={s.emp.id} className="border-b border-border/60">
                       <td className="py-2 font-medium">
-                        <button
-                          className="text-left underline-offset-2 hover:underline"
-                          onClick={() => setEmpId(s.emp.id)}
-                        >
-                          {s.emp.name}
-                        </button>
+                        <button className="text-left underline-offset-2 hover:underline" onClick={() => setEmpId(s.emp.id)}>{s.emp.name}</button>
                       </td>
-                      <td>{s.present}</td>
-                      <td>{s.half}</td>
-                      <td>{s.full}</td>
+                      <td>{s.present}</td><td>{s.half}</td><td>{s.full}</td>
                       <td className="text-right">{money(s.net)}</td>
                       <td className="text-right">{inr(s.wages)}</td>
                       <td className="text-right">{inr(s.adv)}</td>
@@ -374,11 +218,7 @@ function ReportsPage() {
                     </tr>
                   ))}
                   {activeStats.length === 0 && (
-                    <tr>
-                      <td colSpan={8} className="py-4 text-center text-muted-foreground">
-                        No employees this month
-                      </td>
-                    </tr>
+                    <tr><td colSpan={8} className="py-4 text-center text-muted-foreground">No employees this month</td></tr>
                   )}
                 </tbody>
               </table>

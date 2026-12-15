@@ -9,9 +9,9 @@ import {
   onSnapshot,
   query,
   serverTimestamp,
-  updateDoc,
   where,
 } from "firebase/firestore";
+// @ts-ignore -- the JavaScript Firebase module has no declaration file.
 import { auth, db } from "../lib/firebase";
 
 export type AdvanceRecord = {
@@ -26,7 +26,8 @@ export type AdvanceRecord = {
 };
 
 export function advanceError(err: unknown) {
-  const code = typeof err === "object" && err !== null && "code" in err ? String(err.code) : "";
+  const code =
+    typeof err === "object" && err !== null && "code" in err ? String(err.code) : "";
   if (code.includes("permission-denied")) {
     return "Firestore blocked this. Check your Firestore rules.";
   }
@@ -140,10 +141,6 @@ export async function addAdvance(
     givenBy: auth.currentUser?.uid ?? null,
     createdAt: serverTimestamp(),
   });
-}
-
-export async function updateAdvanceDate(id: string, date: string) {
-  await updateDoc(doc(db, "advances", id), { date });
 }
 
 export async function removeAdvance(id: string) {

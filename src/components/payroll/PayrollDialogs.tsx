@@ -29,7 +29,6 @@ import {
   type PayrollEmployeeRow,
   type WeekNumber,
 } from "./payrollTypes";
-import type { WeeklyRangeEmployeeRow } from "./WeeklyPayTable";
 
 /* ------------------------------------------------------------------ */
 /* Employee Payroll Detail Dialog                                      */
@@ -269,15 +268,6 @@ export type PaymentPromptState =
   | { kind: "employee-pay"; row: PayrollEmployeeRow }
   | { kind: "employee-edit"; row: PayrollEmployeeRow }
   | { kind: "week-pay"; week: WeekNumber }
-  | { kind: "weekly-range-pay"; row: WeeklyRangeEmployeeRow }
-  | { kind: "weekly-range-edit"; row: WeeklyRangeEmployeeRow }
-  | {
-      kind: "weekly-range-pay-all";
-      startDate: string;
-      endDate: string;
-      count: number;
-      totalNet: number;
-    }
   | null;
 
 export function PaymentRefDialog({
@@ -297,10 +287,8 @@ export function PaymentRefDialog({
 
   useEffect(() => {
     if (!prompt) return;
-    if (prompt.kind === "week-pay" || prompt.kind === "weekly-range-pay-all") {
+    if (prompt.kind === "week-pay") {
       setPaidOn(todayISO());
-    } else if (prompt.kind === "weekly-range-pay" || prompt.kind === "weekly-range-edit") {
-      setPaidOn(prompt.row.paymentDate || todayISO());
     } else {
       setPaidOn(prompt.row.paymentDate || todayISO());
     }
@@ -311,24 +299,14 @@ export function PaymentRefDialog({
   const title =
     prompt.kind === "week-pay"
       ? `Mark Week ${prompt.week} as Paid`
-      : prompt.kind === "weekly-range-pay-all"
-        ? `Mark Weekly Period Paid`
-        : prompt.kind === "weekly-range-edit"
-          ? `Update Payment Date — ${prompt.row.rec.employee.name}`
-          : prompt.kind === "weekly-range-pay"
-            ? `Mark Weekly Pay Paid — ${prompt.row.rec.employee.name}`
-            : prompt.kind === "employee-edit"
-              ? `Update Payment Date — ${prompt.row.rec.employee.name}`
-              : `Mark Salary Paid — ${prompt.row.rec.employee.name}`;
+      : prompt.kind === "employee-edit"
+        ? `Update Payment Date — ${prompt.row.rec.employee.name}`
+        : `Mark Salary Paid — ${prompt.row.rec.employee.name}`;
 
   const desc =
     prompt.kind === "week-pay"
       ? `Record payment date for Week ${prompt.week} (${fmtMonth(month)}).`
-      : prompt.kind === "weekly-range-pay-all"
-        ? `Mark ${prompt.count} employee${prompt.count === 1 ? "" : "s"} paid for ${fmtDate(prompt.startDate)} – ${fmtDate(prompt.endDate)} (${inr(prompt.totalNet)}).`
-        : prompt.kind === "weekly-range-pay" || prompt.kind === "weekly-range-edit"
-          ? `Confirm payment date (${inr(prompt.row.calc.netPayable)}).`
-          : `Confirm payment date (${inr(prompt.row.slip.netSalary)}).`;
+      : `Confirm payment date (${inr(prompt.row.slip.netSalary)}).`;
 
   return (
     <Dialog open={!!prompt} onOpenChange={(open) => !open && onClose()}>
@@ -362,11 +340,7 @@ export function PaymentRefDialog({
             </Button>
             <Button type="submit" disabled={busy}>
               <CheckCircle2 />
-              {busy
-                ? "Saving…"
-                : prompt.kind === "employee-edit" || prompt.kind === "weekly-range-edit"
-                  ? "Update Date"
-                  : "Confirm Paid"}
+              {busy ? "Saving…" : prompt.kind === "employee-edit" ? "Update Date" : "Confirm Paid"}
             </Button>
           </DialogFooter>
         </form>
@@ -645,291 +619,6 @@ export function RollbackPaidDialog({
             </Button>
           </div>
         </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Employee Incentive Dialog                                           */
-/* ------------------------------------------------------------------ */
-
-export function IncentiveDialog({
-  row,
-  month,
-  busy,
-  onClose,
-  onSave,
-}: {
-  row: PayrollEmployeeRow | null;
-  month: string;
-  busy: boolean;
-  onClose: () => void;
-  onSave: (row: PayrollEmployeeRow, incentive: number) => void;
-}) {
-  const [amount, setAmount] = useState("");
-
-  useEffect(() => {
-    if (!row) return;
-    const cur = row.slip.incentive ?? 0;
-    setAmount(cur > 0 ? String(cur) : "");
-  }, [row]);
-
-  if (!row) return null;
-
-  const current = row.slip.incentive ?? 0;
-  const parsed = Math.max(0, Math.round((Number(amount) || 0) * 100) / 100);
-  const deductions =
-    row.slip.pf +
-    row.slip.leaveDeduction +
-    row.slip.previousDeduction +
-    row.slip.emergencyDeduction +
-    row.slip.carryIn;
-  const previewNet = Math.max(
-    0,
-    Math.round((row.slip.eligibleBase + parsed - deductions) * 100) / 100,
-  );
-
-  return (
-    <Dialog open={!!row} onOpenChange={(open) => !open && !busy && onClose()}>
-      <DialogContent className="max-w-md bg-card">
-        <DialogHeader>
-          <DialogTitle className="text-primary">Incentive — {row.rec.employee.name}</DialogTitle>
-          <DialogDescription>
-            Add or update incentive for {fmtMonth(month)}. This is added directly to net salary.
-          </DialogDescription>
-        </DialogHeader>
-
-        <form
-          className="space-y-4"
-          onSubmit={(e) => {
-            e.preventDefault();
-            onSave(row, parsed);
-          }}
-        >
-          <div>
-            <label className="mb-1.5 block text-xs font-semibold text-foreground">
-              Incentive Amount (₹)
-            </label>
-            <div className="relative">
-              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-medium text-muted-foreground">
-                ₹
-              </span>
-              <Input
-                type="number"
-                min={0}
-                step="any"
-                autoFocus
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-                placeholder="0"
-                className="h-11 bg-background pl-7 text-base font-semibold tabular-nums"
-              />
-            </div>
-
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {[250, 500, 1000, 2000].map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  onClick={() => setAmount(String(parsed + preset))}
-                  className="rounded-md border border-border bg-muted/50 px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:bg-muted cursor-pointer"
-                >
-                  + {inr(preset)}
-                </button>
-              ))}
-              {parsed > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setAmount("")}
-                  className="ml-auto rounded-md border border-border px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted cursor-pointer"
-                >
-                  Clear
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div className="rounded-lg border border-border bg-muted/40 p-3 text-xs space-y-1">
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Eligible base salary</span>
-              <span className="font-medium tabular-nums">{inr(row.slip.eligibleBase)}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Current net salary</span>
-              <span className="font-medium tabular-nums">{inr(row.slip.netSalary)}</span>
-            </div>
-            <div className="flex justify-between border-t border-border pt-1.5 text-sm font-bold text-primary">
-              <span>Updated net salary</span>
-              <span className="tabular-nums">{inr(previewNet)}</span>
-            </div>
-          </div>
-
-          <DialogFooter className="gap-2">
-            <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={busy}>
-              <Save className="size-4" />
-              {busy ? "Saving…" : current > 0 ? "Update Incentive" : "Add Incentive"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-export function WeeklyIncentiveDialog({
-  row,
-  busy,
-  onClose,
-  onSave,
-}: {
-  row: WeeklyRangeEmployeeRow | null;
-  busy: boolean;
-  onClose: () => void;
-  onSave: (row: WeeklyRangeEmployeeRow, incentive: number) => void;
-}) {
-  const [amount, setAmount] = useState("");
-
-  useEffect(() => {
-    if (!row) return;
-    const cur = row.calc.incentive;
-    setAmount(cur > 0 ? String(cur) : "");
-  }, [row]);
-
-  if (!row) return null;
-
-  const current = row.calc.incentive;
-  const parsed = Math.max(0, Math.round((Number(amount) || 0) * 100) / 100);
-  const previewNet = Math.max(
-    0,
-    Math.round(
-      (row.calc.regularPay +
-        row.calc.sundayPay +
-        parsed -
-        row.calc.pfDeduction -
-        row.calc.carryForward -
-        row.calc.emergencyDeduction -
-        row.calc.advancesDeduction) *
-        100,
-    ) / 100,
-  );
-
-  return (
-    <Dialog open={!!row} onOpenChange={(open) => !open && !busy && onClose()}>
-      <DialogContent className="max-w-md bg-card">
-        <DialogHeader>
-          <DialogTitle className="text-primary">
-            Weekly Incentive — {row.rec.employee.name}
-          </DialogTitle>
-          <DialogDescription>
-            {fmtDate(row.calc.startDate)} – {fmtDate(row.calc.endDate)}
-          </DialogDescription>
-        </DialogHeader>
-
-        <form
-          className="space-y-4"
-          onSubmit={(e) => {
-            e.preventDefault();
-            onSave(row, parsed);
-          }}
-        >
-          <div>
-            <label className="mb-1.5 block text-xs font-semibold text-foreground">
-              Incentive Amount (₹)
-            </label>
-            <div className="relative">
-              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-medium text-muted-foreground">
-                ₹
-              </span>
-              <Input
-                type="number"
-                min={0}
-                step="any"
-                autoFocus
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-                placeholder="0"
-                className="h-11 bg-background pl-7 text-base font-semibold tabular-nums"
-              />
-            </div>
-
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {[250, 500, 1000, 2000].map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  onClick={() => setAmount(String(parsed + preset))}
-                  className="rounded-md border border-border bg-muted/50 px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:bg-muted cursor-pointer"
-                >
-                  + {inr(preset)}
-                </button>
-              ))}
-              {parsed > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setAmount("")}
-                  className="ml-auto rounded-md border border-border px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted cursor-pointer"
-                >
-                  Clear
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div className="space-y-1 rounded-lg border border-border bg-muted/40 p-3 text-xs">
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Mon–Sat + Sunday Pay</span>
-              <span className="font-medium tabular-nums">
-                {inr(row.calc.regularPay + row.calc.sundayPay)}
-              </span>
-            </div>
-            {row.calc.pfDeduction > 0 && (
-              <div className="flex justify-between text-destructive">
-                <span>PF (First Week)</span>
-                <span className="font-medium tabular-nums">− {inr(row.calc.pfDeduction)}</span>
-              </div>
-            )}
-            {row.calc.carryForward > 0 && (
-              <div className="flex justify-between text-destructive">
-                <span>Before-Month C/F</span>
-                <span className="font-medium tabular-nums">− {inr(row.calc.carryForward)}</span>
-              </div>
-            )}
-            {row.calc.emergencyDeduction > 0 && (
-              <div className="flex justify-between text-destructive">
-                <span>Emergency Repayment</span>
-                <span className="font-medium tabular-nums">
-                  − {inr(row.calc.emergencyDeduction)}
-                </span>
-              </div>
-            )}
-            {row.calc.advancesDeduction > 0 && (
-              <div className="flex justify-between text-destructive">
-                <span>Advances</span>
-                <span className="font-medium tabular-nums">
-                  − {inr(row.calc.advancesDeduction)}
-                </span>
-              </div>
-            )}
-            <div className="flex justify-between border-t border-border pt-1.5 text-sm font-bold text-primary">
-              <span>Updated Net Payable</span>
-              <span className="tabular-nums">{inr(previewNet)}</span>
-            </div>
-          </div>
-
-          <DialogFooter className="gap-2">
-            <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={busy}>
-              <Save className="size-4" />
-              {busy ? "Saving…" : current > 0 ? "Update Incentive" : "Add Incentive"}
-            </Button>
-          </DialogFooter>
-        </form>
       </DialogContent>
     </Dialog>
   );

@@ -1,50 +1,19 @@
-export type AppRole = "owner" | "hr" | "manager";
-
 export const allowedUsers = {
-  "themaayongroup@gmail.com": {
-    role: "owner" as const,
-    name: "Admin",
-    roles: ["owner", "hr", "manager"] as const,
-  },
+  "themaayongroup@gmail.com": { role: "owner", name: "Admin", roles: ["owner"] },
   "adminmaayon@gmail.com": {
-    role: "owner" as const,
+    role: "owner",
     name: "Admin",
-    roles: ["owner", "hr", "manager"] as const,
+    roles: ["owner", "hr", "manager"],
   },
-  "krishnamillravi@gmail.com": {
-    role: "manager" as const,
-    name: "Manager",
-    roles: ["manager"] as const,
-  },
-  "krishnatraderstvk@gmail.com": {
-    role: "hr" as const,
-    name: "HR",
-    roles: ["hr"] as const,
-  },
+  "krishnamillravi@gmail.com": { role: "manager", name: "Manager", roles: ["manager"] },
+  "krishnatraderstvk@gmail.com": { role: "hr", name: "HR", roles: ["hr"] },
 } as const;
 
-export const roleRoutes: Record<AppRole, "/dashboard" | "/hr" | "/manager"> = {
+export const roleRoutes = {
   owner: "/dashboard",
   hr: "/hr",
   manager: "/manager",
-};
-
-export function normalizeAppRole(raw: unknown): AppRole | null {
-  const value = String(raw ?? "")
-    .trim()
-    .toLowerCase();
-  if (value === "owner" || value === "admin" || value === "superadmin" || value === "super_admin") {
-    return "owner";
-  }
-  if (value === "hr" || value === "hr_staff") return "hr";
-  if (value === "manager") return "manager";
-  return null;
-}
-
-export function rolesForPrimaryRole(role: AppRole): readonly AppRole[] {
-  if (role === "owner") return ["owner", "hr", "manager"];
-  return [role];
-}
+} as const;
 
 export function getAllowedAccess(email: string | null | undefined) {
   const normalized = (email ?? "").trim().toLowerCase();

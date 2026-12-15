@@ -2,16 +2,6 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { PageHeader } from "@/components/AppShell";
 import { EmployeeForm } from "@/components/EmployeeForm";
 
-function NewEmployeePage() {
-  const navigate = useNavigate();
-  return (
-    <>
-      <PageHeader title="Add Employee" subtitle="Fields marked * are required" />
-      <EmployeeForm onSaved={(id) => navigate({ to: "/employees/$id", params: { id } })} />
-    </>
-  );
-}
-
 export const Route = createFileRoute("/_app/employees/new")({
   head: () => ({
     meta: [
@@ -23,5 +13,13 @@ export const Route = createFileRoute("/_app/employees/new")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  component: NewEmployeePage,
+  component: () => {
+    const navigate = useNavigate();
+    return (
+      <>
+        <PageHeader title="Add Employee" subtitle="Fields marked * are required" />
+        <EmployeeForm onSaved={(id) => navigate({ to: "/employees/$id", params: { id } })} />
+      </>
+    );
+  },
 });

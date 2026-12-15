@@ -4,12 +4,7 @@ import type { SalarySettings } from "@/lib/types";
 
 export function StatusBadge({ left }: { left: boolean }) {
   return (
-    <span
-      className={cn(
-        "shrink-0 rounded-full px-2 py-0.5 text-xs font-medium",
-        left ? "bg-danger-soft text-destructive" : "bg-success-soft text-success",
-      )}
-    >
+    <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-xs font-medium", left ? "bg-danger-soft text-destructive" : "bg-success-soft text-success")}>
       {left ? "Left" : "Working"}
     </span>
   );

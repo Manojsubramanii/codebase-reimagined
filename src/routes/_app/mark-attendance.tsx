@@ -11,7 +11,7 @@ export const Route = createFileRoute("/_app/mark-attendance")({
     const roles = (u?.roles ?? []) as string[];
     // Owner only. Anyone else goes back to the attendance overview.
     if (!u || !roles.includes("owner")) {
-      throw redirect({ to: "/dashboard" });
+      throw redirect({ to: "/login" });
     }
   },
   component: () => <AttendanceBoard isOwner embedded />,

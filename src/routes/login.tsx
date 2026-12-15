@@ -1,26 +1,33 @@
 import { useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import {
-  browserSessionPersistence,
   GoogleAuthProvider,
+  inMemoryPersistence,
   setPersistence,
   signInWithPopup,
   signOut,
 } from "firebase/auth";
-import { doc, getDoc } from "firebase/firestore";
 import logo from "@/assets/Group-3.png";
-import {
-  getAllowedAccess,
-  normalizeAppRole,
-  roleRoutes,
-  rolesForPrimaryRole,
-} from "@/lib/authAllowlist";
 import { startSession } from "@/lib/db";
-import { auth, db } from "@/lib/firebase";
+// @ts-ignore -- the JavaScript Firebase module has no declaration file.
+import { auth } from "@/lib/firebase";
 
 export const Route = createFileRoute("/login")({
   component: LoginPage,
 });
+
+// Only these Google accounts can sign in. Write emails in lowercase.
+const allowedUsers = {
+  "themaayongroup@gmail.com": { role: "owner", name: "Admin" },
+  "krishnamillravi@gmail.com": { role: "manager", name: "Manager" },
+  "krishnatraderstvk@gmail.com": { role: "hr", name: "HR" },
+} as const;
+
+const roleRoutes = {
+  owner: "/dashboard",
+  hr: "/hr",
+  manager: "/manager",
+} as const;
 
 function LoginPage() {
   const navigate = useNavigate();
@@ -32,94 +39,46 @@ function LoginPage() {
     setLoading(true);
 
     try {
-      // Keep Google sign-in for the current browser session across page reloads
-      await setPersistence(auth, browserSessionPersistence);
+      // Keep the sign-in in memory only: closing or reloading the page signs out
+      await setPersistence(auth, inMemoryPersistence);
 
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: "select_account" });
 
       const { user } = await signInWithPopup(auth, provider);
-      const email = user.email?.trim().toLowerCase() ?? "";
-      const allowlistAccess = getAllowedAccess(email);
+      const email = user.email?.toLowerCase() ?? "";
+      const access = allowedUsers[email as keyof typeof allowedUsers];
 
-      if (allowlistAccess) {
-        startSession(
-          {
-            uid: user.uid,
-            email,
-            name: allowlistAccess.name,
-            role: allowlistAccess.role,
-            roles: allowlistAccess.roles,
-          },
-          false,
-        );
-        await navigate({ to: roleRoutes[allowlistAccess.role] });
-        return;
-      }
-
-      // Fallback for any additional admins/users registered in Firestore `users/{uid}`
-      let firestoreRole: ReturnType<typeof normalizeAppRole> = null;
-      let firestoreName = "";
-      let firestoreActive = true;
-
-      try {
-        const snap = await getDoc(doc(db, "users", user.uid));
-        if (snap.exists()) {
-          const data = snap.data();
-          firestoreActive = data["active"] !== false;
-          firestoreRole = normalizeAppRole(data["role"]);
-          if (typeof data["name"] === "string" && data["name"].trim()) {
-            firestoreName = data["name"].trim();
-          }
-        }
-      } catch {
-        // Ignore if no Firestore profile exists for an unauthorized account
-      }
-
-      if (!firestoreActive) {
+      if (!access) {
         await signOut(auth);
-        setError("Your account is inactive. Please contact the owner.");
+        setError(`${email} is not authorised to use this system.`);
         return;
       }
 
-      if (!firestoreRole) {
-        await signOut(auth);
-        setError(`${email || "This account"} is not authorised to use this system.`);
-        return;
-      }
+      // Check that these fields match what your startSession() expects
+      const sessionUser = {
+        uid: user.uid,
+        email,
+        name: access.name,
+        role: access.role,
+      };
+      startSession(sessionUser, false);
 
-      startSession(
-        {
-          uid: user.uid,
-          email,
-          name:
-            firestoreName ||
-            user.displayName?.trim() ||
-            (firestoreRole === "owner" ? "Admin" : firestoreRole.toUpperCase()),
-          role: firestoreRole,
-          roles: rolesForPrimaryRole(firestoreRole),
-        },
-        false,
-      );
-
-      await navigate({ to: roleRoutes[firestoreRole] });
+      await navigate({ to: roleRoutes[access.role] });
     } catch (err: unknown) {
-      const code = typeof err === "object" && err !== null && "code" in err ? String(err.code) : "";
+      console.error("login error:", err);
+      const code =
+        typeof err === "object" && err !== null && "code" in err
+          ? String(err.code)
+          : "";
 
       if (code === "auth/popup-closed-by-user") {
         setError("Sign-in was cancelled.");
       } else if (code === "auth/popup-blocked") {
         setError("Allow pop-ups for this site, then try again.");
       } else if (code === "auth/unauthorized-domain") {
-        console.warn("Firebase unauthorized domain:", window.location.hostname);
-        setError(
-          `Domain "${window.location.hostname}" is not authorized in Firebase Console (hr-managment-5ed6c -> Authentication -> Settings -> Authorized domains).`,
-        );
-      } else if (code === "auth/operation-not-allowed") {
-        console.warn("Firebase Google sign-in provider is not enabled.");
-        setError("Enable Google sign-in in Firebase Console -> Authentication -> Sign-in method.");
+        setError("This website is not added to Firebase authorised domains.");
       } else {
-        console.error("login error:", err);
         setError("Unable to sign in. Please try again.");
       }
     } finally {
@@ -134,7 +93,9 @@ function LoginPage() {
           <img src={logo} alt="" className="mx-auto h-20 w-auto" />
           <h1 className="mt-3 text-2xl font-bold text-primary">Maayon Groups</h1>
           <p className="text-sm font-medium text-foreground">Krishna Traders</p>
-          <p className="mt-2 text-sm text-muted-foreground">People & Pay Management</p>
+          <p className="mt-2 text-sm text-muted-foreground">
+            People & Pay Management
+          </p>
         </div>
 
         <div className="mb-6">

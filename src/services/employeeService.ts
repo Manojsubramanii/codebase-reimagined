@@ -10,6 +10,7 @@ import {
   where,
   writeBatch,
 } from "firebase/firestore";
+// @ts-ignore -- the JavaScript Firebase module has no declaration file.
 import { auth, db } from "../lib/firebase";
 import { getDB } from "@/lib/db";
 import { fieldsFor, type Employee, type SalarySettings } from "@/lib/types";
@@ -144,7 +145,8 @@ function fromDoc(id: string, d: Record<string, any>): EmployeeRecord {
 }
 
 export function errorMessage(err: unknown) {
-  const code = typeof err === "object" && err !== null && "code" in err ? String(err.code) : "";
+  const code =
+    typeof err === "object" && err !== null && "code" in err ? String(err.code) : "";
   if (code.includes("permission-denied")) {
     return "You do not have permission to do this. Please contact the owner.";
   }
@@ -211,7 +213,11 @@ export function useEmployees(options: { includeLeft?: boolean } = {}) {
 }
 
 /** Add a new employee or update an existing one (same id). */
-export async function saveEmployee(employee: Employee, settings: SalarySettings, role: string) {
+export async function saveEmployee(
+  employee: Employee,
+  settings: SalarySettings,
+  role: string,
+) {
   // Only check for a duplicate when a phone number was entered
   const phone = digits(employee.phone);
   if (phone) {

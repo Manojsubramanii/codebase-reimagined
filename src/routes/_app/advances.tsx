@@ -56,9 +56,7 @@ function AdvancesPage() {
     items.find((r) => r.employee.id === id)?.employee.name ?? (stored || "Unknown");
 
   const pendingFor = (id: string) =>
-    round2(
-      records.filter((r) => r.employeeId === id && !r.deducted).reduce((t, r) => t + r.amount, 0),
-    );
+    round2(records.filter((r) => r.employeeId === id && !r.deducted).reduce((t, r) => t + r.amount, 0));
 
   const selected = items.find((r) => r.employee.id === emp);
   const limit = selected?.settings?.advanceLimit ?? 0; // 0 = no limit
@@ -127,9 +125,7 @@ function AdvancesPage() {
         subtitle="Money given before payday. It is taken from the next monthly salary."
       />
 
-      {error && (
-        <div className="mb-4 rounded-lg bg-danger-soft p-3 text-sm text-destructive">{error}</div>
-      )}
+      {error && <div className="mb-4 rounded-lg bg-danger-soft p-3 text-sm text-destructive">{error}</div>}
 
       <div className="mb-4 grid grid-cols-2 gap-2">
         <Stat label="Total pending" value={inr(totalPending)} />
@@ -150,40 +146,19 @@ function AdvancesPage() {
             </Sel>
           </Field>
           <Field label="Amount (₹)">
-            <Input
-              type="number"
-              inputMode="decimal"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              className="h-12"
-            />
+            <Input type="number" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className="h-12" />
           </Field>
           <Field label="Date">
-            <Input
-              type="date"
-              value={date}
-              max={todayISO()}
-              onChange={(e) => setDate(e.target.value)}
-              className="h-12"
-            />
+            <Input type="date" value={date} max={todayISO()} onChange={(e) => setDate(e.target.value)} className="h-12" />
           </Field>
           <div className="md:col-span-3">
             <Field label="Note (optional)">
-              <Input
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder="e.g. medical, festival"
-                className="h-12"
-              />
+              <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. medical, festival" className="h-12" />
             </Field>
           </div>
         </div>
         {emp && (
-          <p
-            className={
-              over ? "mt-2 text-sm text-destructive" : "mt-2 text-sm text-muted-foreground"
-            }
-          >
+          <p className={over ? "mt-2 text-sm text-destructive" : "mt-2 text-sm text-muted-foreground"}>
             Already pending: {inr(pending)}
             {limit > 0
               ? ` · Limit ${inr(limit)} · Can still give ${inr(Math.max(0, limit - pending))}`
@@ -215,10 +190,7 @@ function AdvancesPage() {
       ) : (
         <div className="space-y-2">
           {list.map((p) => (
-            <div
-              key={p.id}
-              className="flex items-center gap-3 rounded-xl border border-border bg-card p-3"
-            >
+            <div key={p.id} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3">
               <div className="min-w-0 flex-1">
                 <div className="truncate font-medium">{nameOf(p.employeeId, p.employeeName)}</div>
                 <div className="truncate text-xs text-muted-foreground">
@@ -232,11 +204,7 @@ function AdvancesPage() {
               ) : (
                 <>
                   <Pill tone="warn">Pending</Pill>
-                  <button
-                    aria-label="Remove"
-                    onClick={() => remove(p.id)}
-                    className="p-2 text-muted-foreground"
-                  >
+                  <button aria-label="Remove" onClick={() => remove(p.id)} className="p-2 text-muted-foreground">
                     <Trash2 className="size-4" />
                   </button>
                 </>

@@ -26,18 +26,7 @@ function Edit() {
   if (loading) return <p className="text-muted-foreground">Loading...</p>;
 
   const rec = items.find((r) => r.employee.id === id);
-  if (!rec)
-    return (
-      <EmptyState
-        icon={Users}
-        title="Employee not found"
-        action={
-          <Link className="text-primary underline" to="/employees">
-            Back to employees
-          </Link>
-        }
-      />
-    );
+  if (!rec) return <EmptyState icon={Users} title="Employee not found" action={<Link className="text-primary underline" to="/employees">Back to employees</Link>} />;
 
   return (
     <>
