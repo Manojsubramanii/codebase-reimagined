@@ -38,7 +38,7 @@ export type SlipData = {
   incentive?: number;
 };
 
-// Weekly slip: shows only the deductions for that week (leaves + advances taken).
+// Weekly slip: shows name, amount got in that week, and (for Week 1 only) PF, leave, emergency repayment, and previous shortfall.
 export type WeeklySlipData = {
   month: string;
   monthDays: number;
@@ -48,12 +48,16 @@ export type WeeklySlipData = {
   name: string;
   role: string;
   phone: string;
+  pf: number;
   fullLeave: number;
   halfLeave: number;
   leaveDeduction: number;
   leaveLines: LeaveLine[];
-  gotLines: AdvanceLine[]; // advances / money received during this week
+  gotLines: AdvanceLine[];
   gotTotal: number;
+  emergencyLines: EmergencyLine[];
+  emergencyDeduction: number;
+  carryIn: number;
   total: number;
 };
 
@@ -125,6 +129,9 @@ type Dict = {
   baseMonthly: string;
   partMonth: (d: number, n: number) => string;
   pf: string;
+  pfLabel: string;
+  amountGot: string;
+  weeklyHeading: string;
   leave: (f: number, h: number) => string;
   full: string;
   half: string;
@@ -172,6 +179,9 @@ const T: Record<Lang, Dict> = {
     baseMonthly: "Base monthly salary",
     partMonth: (d, n) => `Salary for ${d} of ${n} days`,
     pf: "Deduction",
+    pfLabel: "PF",
+    amountGot: "Amount got",
+    weeklyHeading: "Weekly pay",
     leave: (f, h) => `Leave (${f} full day, ${h} half day)`,
     full: "Full",
     half: "Half",
@@ -188,7 +198,7 @@ const T: Record<Lang, Dict> = {
     carryDetail: "Balance not covered by last month's salary",
     shortfallNote: (amt) => `Shortfall of ${amt} will be deducted from next month's salary`,
     net: "Net salary",
-    weekTotal: "Total reduction",
+    weekTotal: "Total",
     weekNote: (from, to) => `Includes amounts received from ${from} to ${to}`,
     status: "Status",
     paidOn: (d) => `Paid on ${d}`,
@@ -217,14 +227,17 @@ const T: Record<Lang, Dict> = {
     amount: "தொகை",
     baseMonthly: "அடிப்படை மாத சம்பளம்",
     partMonth: (d, n) => `${n} நாட்களில் ${d} நாட்களுக்கான சம்பளம்`,
-    pf: "பிடித்தம்",
+    pf: "பிடித்தம் (PF)",
+    pfLabel: "PF",
+    amountGot: "பெற்ற தொகை",
+    weeklyHeading: "வாரக் கணக்கு",
     leave: (f, h) => `விடுப்பு (${f} முழு நாள், ${h} அரை நாள்)`,
     full: "முழு",
     half: "அரை",
     advances: "பெற்ற முன்பணம் (முந்தைய தொகை)",
     noAdvances: "முன்பணம் எதுவும் பெறவில்லை",
-    receivedSoFar: "இதுவரை பெற்ற தொகை",
-    noReceived: "இதுவரை எந்தத் தொகையும் பெறவில்லை",
+    receivedSoFar: "பெற்ற தொகை",
+    noReceived: "இந்த வாரம் தொகை எதுவும் பெறவில்லை",
     emergency: "அவசரக் கடன் திருப்பம்",
     noEmergency: "இந்த மாதம் அவசரக் கடன் திருப்பம் இல்லை",
     emergencyLine: (total, given, bal) =>
@@ -234,7 +247,7 @@ const T: Record<Lang, Dict> = {
     carryDetail: "கடந்த மாத சம்பளத்தில் ஈடுசெய்ய முடியாத தொகை",
     shortfallNote: (amt) => `${amt} பற்றாக்குறை அடுத்த மாத சம்பளத்தில் பிடிக்கப்படும்`,
     net: "நிகர சம்பளம்",
-    weekTotal: "மொத்தக் குறைப்பு",
+    weekTotal: "மொத்தம்",
     weekNote: (from, to) => `${from} முதல் ${to} வரை பெற்ற தொகைகள் இதில் அடங்கும்`,
     status: "நிலை",
     paidOn: (d) => `${d} அன்று வழங்கப்பட்டது`,
@@ -581,13 +594,13 @@ export function Sheet({ s, lang }: { s: SlipData; lang: Lang }) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Weekly slip: shows only leave & advance reductions for that week    */
+/* Weekly slip: only name, amount got, and Week-1 deductions          */
 /* ------------------------------------------------------------------ */
 
 export function WeeklySheet({ s, lang }: { s: WeeklySlipData; lang: Lang }) {
   const t = T[lang];
   const f = formatters(lang);
-  const day = (n: number) => f.date(`${s.month}-${pad2(n)}`);
+  const showWeek1Deductions = s.week === 1;
 
   return (
     <SheetFrame lang={lang}>
@@ -602,19 +615,24 @@ export function WeeklySheet({ s, lang }: { s: WeeklySlipData; lang: Lang }) {
           <span className="text-neutral-600">{t.employee}: </span>
           <b>{s.name}</b>
         </div>
-        <div>
-          <span className="text-neutral-600">{t.payPeriod}: </span>
-          {`${day(s.fromDay)} – ${day(s.toDay)}`}
-        </div>
       </div>
 
-      {/* Reduction */}
-      <AmountTable heading={t.deductions} amountLabel={t.amount} className="mt-5">
-        <LeaveRows t={t} f={f} full={s.fullLeave} half={s.halfLeave} amount={s.leaveDeduction} lines={s.leaveLines} />
-        <MoneyRows f={f} label={t.advances} empty={t.noAdvances} total={s.gotTotal} lines={s.gotLines} />
+      <AmountTable heading={t.weeklyHeading} amountLabel={t.amount} className="mt-5">
+        <MainRow label={t.amountGot} amount={inr(s.gotTotal)} bold />
+        {s.gotLines.map((l) => (
+          <DetailRow key={l.id} label={`${f.date(l.date)}${l.note ? ` · ${l.note}` : ""}`} amount={inr(l.amount)} />
+        ))}
+        {showWeek1Deductions && s.carryIn > 0 && <MainRow label={t.carry} amount={inr(s.carryIn)} />}
+        {showWeek1Deductions && s.pf > 0 && <MainRow label={t.pfLabel} amount={inr(s.pf)} />}
+        {showWeek1Deductions && (s.leaveDeduction > 0 || s.leaveLines.length > 0) && (
+          <LeaveRows t={t} f={f} full={s.fullLeave} half={s.halfLeave} amount={s.leaveDeduction} lines={s.leaveLines} />
+        )}
+        {showWeek1Deductions && s.emergencyDeduction > 0 && (
+          <EmergencyRows t={t} f={f} total={s.emergencyDeduction} lines={s.emergencyLines} />
+        )}
       </AmountTable>
 
-      <TotalBox label={t.weekTotal} value={`− ${inr(s.total)}`} />
+      <TotalBox label={t.weekTotal} value={inr(s.total)} />
     </SheetFrame>
   );
 }

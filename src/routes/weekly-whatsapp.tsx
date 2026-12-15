@@ -6,10 +6,9 @@ import { Button } from "@/components/ui/button";
 import { getAllowedAccess } from "@/lib/authAllowlist";
 import {
   daysInMonth,
-  fmtDate,
   fmtMonth,
-  fourWeekRange,
   inr,
+  prevMonth,
   resolveEmployeeBaseSalary,
   thisMonth,
 } from "@/lib/calc";
@@ -89,9 +88,19 @@ function WeeklyWhatsAppPopoutPage() {
   const emg = useEmergencies();
   const att = useAttendance(monthStart, monthEnd);
   const pay = usePayroll(month);
+  const prevPay = usePayroll(prevMonth(month));
 
-  const liveReady = !empLoading && !adv.loading && !emg.loading && !att.loading && !pay.loading;
+  const liveReady =
+    !empLoading && !adv.loading && !emg.loading && !att.loading && !pay.loading && !prevPay.loading;
   const ready = allowedOwner ? liveReady : canUseHandoff;
+
+  const carryMap = useMemo(
+    () =>
+      new Map<string, number>(
+        prevPay.records.map((r) => [r.employeeId, r.shortfall] as [string, number]),
+      ),
+    [prevPay.records],
+  );
 
   const savedMap = useMemo(
     () =>
@@ -132,6 +141,7 @@ function WeeklyWhatsAppPopoutPage() {
             emgAdvances: emg.advances,
             emgRepayments: emg.repayments,
             saved: savedMap.get(rec.employee.id),
+            carryIn: carryMap.get(rec.employee.id) ?? 0,
           }),
         }))
         .filter(({ calc }) => calc.days > 0)
@@ -162,15 +172,11 @@ function WeeklyWhatsAppPopoutPage() {
     emg.advances,
     emg.repayments,
     savedMap,
+    carryMap,
     msgLang,
     handoff,
     search.emp,
   ]);
-
-  const wr = fourWeekRange(week, dim, month);
-  const wrDays = Math.max(1, wr.to - wr.from + 1);
-  const wrFromStr = fmtDate(`${month}-${pad2(wr.from)}`).replace(/\s+\d{4}$/, "");
-  const wrToStr = fmtDate(`${month}-${pad2(wr.to)}`).replace(/\s+\d{4}$/, "");
 
   const sendableItems = items.filter((item) => Boolean(item.href));
   const pendingItems = sendableItems.filter((item) => !sentIds[item.employeeId]);
@@ -221,9 +227,6 @@ function WeeklyWhatsAppPopoutPage() {
                   <MessageCircle className="size-5 text-emerald-600" />
                   WhatsApp · Week {week} ({fmtMonth(month)})
                 </h1>
-                <span className="inline-flex items-center rounded border border-amber-300 bg-amber-100/90 px-2 py-0.5 text-xs font-bold text-amber-950 tabular-nums">
-                  {wrFromStr} – {wrToStr} ({wrDays} {wrDays === 1 ? "day" : "days"})
-                </span>
               </div>
               <p className="mt-0.5 text-xs text-muted-foreground">
                 Move this separate window beside WhatsApp and send each employee individually.
@@ -241,17 +244,11 @@ function WeeklyWhatsAppPopoutPage() {
                   aria-label="Select week"
                   className="h-8 rounded-md border border-input bg-background px-2.5 text-xs font-semibold text-foreground"
                 >
-                  {([1, 2, 3, 4] as const).map((w) => {
-                    const r = fourWeekRange(w, dim, month);
-                    const d = Math.max(1, r.to - r.from + 1);
-                    const fStr = fmtDate(`${month}-${pad2(r.from)}`).replace(/\s+\d{4}$/, "");
-                    const tStr = fmtDate(`${month}-${pad2(r.to)}`).replace(/\s+\d{4}$/, "");
-                    return (
-                      <option key={w} value={w}>
-                        Week {w} · {fStr} – {tStr} ({d} {d === 1 ? "day" : "days"})
-                      </option>
-                    );
-                  })}
+                  {([1, 2, 3, 4] as const).map((w) => (
+                    <option key={w} value={w}>
+                      Week {w}
+                    </option>
+                  ))}
                 </select>
               )}
 
@@ -355,7 +352,7 @@ function WeeklyWhatsAppPopoutPage() {
                     <div>
                       <div className="text-sm font-semibold text-foreground">{slip.name}</div>
                       <div className="text-xs text-muted-foreground">
-                        {slip.phone || "No phone number saved"} · Total deductions{" "}
+                        {slip.phone || "No phone number saved"} · Total{" "}
                         <span className="font-medium tabular-nums">{inr(slip.total)}</span>
                       </div>
                     </div>

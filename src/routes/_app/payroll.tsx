@@ -15,7 +15,6 @@ import {
   fmtMonth,
   fourWeekRange,
   inr,
-  leaveDeduction as calcLeaveDeduction,
   prevMonth,
   round2,
   thisMonth,
@@ -187,12 +186,13 @@ function PayrollPage() {
   }
 
   /**
-   * Weekly slip (4 weeks per month):
-   * Shows only that week's leave deductions and advances taken during that week.
+   * Weekly pay ledger (4 weeks per month):
+   * - Week 1: includes amount got in Week 1 + PF, leave, emergency repayment, and previous shortfall.
+   * - Weeks 2-4: only the amount they have got in that week (no PF or other deductions).
    */
   function calcWeek(rec: EmployeeRecord, w: number) {
     const e = rec.employee;
-    const baseSalary = rec.settings?.monthlyBase ?? 0;
+    const v = slipFor(rec);
     const wr = weekRange(w, dim, month);
     const fromDay = wr.from;
     const toDay = wr.to;
@@ -206,31 +206,37 @@ function PayrollPage() {
     const hi = leaving && leaving < wEnd ? leaving : wEnd;
     const days = lo <= hi ? Math.round((Date.parse(hi) - Date.parse(lo)) / 86400000) + 1 : 0;
 
-    const leaveLines: LeaveLine[] = att.records
-      .filter((r) => r.employeeId === e.id && r.date >= wStart && r.date <= wEnd && r.status !== "full")
-      .map((r) => ({ date: r.date, kind: r.status === "leave" ? ("full" as const) : ("half" as const) }))
-      .sort((a, b) => a.date.localeCompare(b.date));
-    const fullLeave = leaveLines.filter((l) => l.kind === "full").length;
-    const halfLeave = leaveLines.length - fullLeave;
-    const leaveDeduction = days > 0 ? calcLeaveDeduction(baseSalary, y, m, fullLeave, halfLeave) : 0;
-
     const gotLines = adv.records
       .filter((a) => a.employeeId === e.id && a.date >= wStart && a.date <= wEnd)
       .sort((a, b) => a.date.localeCompare(b.date))
       .map((a) => ({ id: a.id, date: a.date, amount: a.amount, note: a.note }));
     const gotTotal = round2(gotLines.reduce((t, l) => t + l.amount, 0));
 
-    const total = round2(leaveDeduction + gotTotal);
+    const isWeek1 = w === 1;
+    const pf = isWeek1 ? v.pf : 0;
+    const fullLeave = isWeek1 ? v.fullLeave : 0;
+    const halfLeave = isWeek1 ? v.halfLeave : 0;
+    const leaveDeduction = isWeek1 ? v.leaveDeduction : 0;
+    const leaveLines = isWeek1 ? v.leaveLines : [];
+    const emergencyLines = isWeek1 ? v.emergencyLines : [];
+    const emergencyDeduction = isWeek1 ? v.emergencyDeduction : 0;
+    const carryIn = isWeek1 ? v.carryIn : 0;
+
+    const total = round2(gotTotal + pf + leaveDeduction + emergencyDeduction + carryIn);
     return {
       fromDay,
       toDay,
       days,
+      pf,
       fullLeave,
       halfLeave,
       leaveDeduction,
       leaveLines,
       gotLines,
       gotTotal,
+      emergencyLines,
+      emergencyDeduction,
+      carryIn,
       total,
     };
   }
@@ -247,12 +253,16 @@ function PayrollPage() {
       name: e.name,
       role: rec.role,
       phone: e.phone,
+      pf: c.pf,
       fullLeave: c.fullLeave,
       halfLeave: c.halfLeave,
       leaveDeduction: c.leaveDeduction,
       leaveLines: c.leaveLines,
       gotLines: c.gotLines,
       gotTotal: c.gotTotal,
+      emergencyLines: c.emergencyLines,
+      emergencyDeduction: c.emergencyDeduction,
+      carryIn: c.carryIn,
       total: c.total,
     };
   }
@@ -434,8 +444,6 @@ function PayrollPage() {
 
   const total = emps.reduce((t, rec) => t + slipFor(rec).netSalary, 0);
   const weekTotal = round2(emps.reduce((t, rec) => t + calcWeek(rec, week).total, 0));
-  const wr = weekRange(week, dim, month);
-  const pad2 = (n: number) => String(n).padStart(2, "0");
   const anyUnsaved = emps.some((rec) => !savedMap.has(rec.employee.id));
   const anySaved = emps.some((rec) => savedMap.has(rec.employee.id));
   const unpaidSaved = emps.filter((rec) => {
@@ -446,11 +454,11 @@ function PayrollPage() {
   return (
     <>
       <PageHeader
-        title={mode === "monthly" ? "Monthly Payroll" : "Weekly Payroll"}
+        title={mode === "monthly" ? "Monthly Payroll" : "Weekly Pay"}
         subtitle={
           mode === "monthly"
             ? "Check each salary, save it, mark it paid, and print the payslip."
-            : "Week-wise slips showing leave and advances reduced for each week."
+            : "Weekly ledger of amounts received."
         }
       />
 
@@ -599,9 +607,6 @@ function PayrollPage() {
         <>
           <Panel className="mb-4">
             <Row label={`Total · Week ${week} · ${fmtMonth(month)}`} value={inr(weekTotal)} strong />
-            <div className="mt-1 text-xs text-muted-foreground">
-              {fmtDate(`${month}-${pad2(wr.from)}`)} – {fmtDate(`${month}-${pad2(wr.to)}`)}
-            </div>
           </Panel>
 
           <div className="grid gap-3 md:grid-cols-2">
@@ -609,40 +614,8 @@ function PayrollPage() {
               const c = calcWeek(rec, week);
               const off = c.days === 0;
               return (
-                <Panel
-                  key={rec.employee.id}
-                  title={rec.employee.name}
-                  action={<Pill tone={off ? "muted" : "ok"}>{off ? "Not employed" : `Week ${week}`}</Pill>}
-                >
-                  {rec.role && <div className="-mt-1 mb-2 text-xs text-muted-foreground">{rec.role}</div>}
-
-                  {off ? (
-                    <p className="text-sm text-muted-foreground">Not employed during this week.</p>
-                  ) : (
-                    <>
-                      <Row
-                        label={`Leave (${c.fullLeave} full, ${c.halfLeave} half)`}
-                        value={`− ${inr(c.leaveDeduction)}`}
-                      />
-                      {c.leaveLines.length > 0 && (
-                        <Detail>
-                          {c.leaveLines
-                            .map((l) => `${fmtDate(l.date)} (${l.kind === "full" ? "Full" : "Half"})`)
-                            .join(" · ")}
-                        </Detail>
-                      )}
-
-                      <Row label="Advances taken" value={`− ${inr(c.gotTotal)}`} />
-                      {c.gotLines.map((l) => (
-                        <Detail key={l.id}>
-                          {fmtDate(l.date)}
-                          {l.note ? ` · ${l.note}` : ""} — {inr(l.amount)}
-                        </Detail>
-                      ))}
-
-                      <Row label="Total" value={`− ${inr(c.total)}`} strong />
-                    </>
-                  )}
+                <Panel key={rec.employee.id} title={rec.employee.name}>
+                  <Row label="Amount got" value={inr(c.total)} strong />
 
                   <div className="mt-3 flex flex-wrap gap-2">
                     <Button
